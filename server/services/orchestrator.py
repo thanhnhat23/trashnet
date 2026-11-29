@@ -23,12 +23,16 @@ class Orchestrator:
         self.auto = False
         self._lock = asyncio.Lock()
         self.last: Optional[dict] = None
-        self._full_until = 0.0
+        self._full_bin = 0           # a bin that was full when an item was due: auto waits until it is emptied
+        self._full_flags: Optional[list] = None
         # actuator monitor: the only place that polls GET /status (ESP32 httpd serves one request at a time)
         self.act_status: dict = {}
         self.act_ts = 0.0
         self._act_evt = asyncio.Event()
         self._fast_until = 0.0
+        self._done_status: dict = {}
+        self._cfg_seen: dict = {}    # key -> last revision backed up
+        self._cfg_tried: dict = {}   # key -> time of the last restore push
 
     def _set(self, state: str, **extra) -> None:
         self.state = state
@@ -58,7 +62,9 @@ class Orchestrator:
             det = self._locate(frame)
             if det is None:
                 return {"ok": True, "has_object": False}
-            return self._result(self._decide_det(det, None), self._box_of(det, frame), frame, "upload", False)
+            res = self._result(self._decide_det(det, None), self._box_of(det, frame), frame, "upload", False)
+            self._attach_item(res, {det.raw: det.conf} if det.raw else {}, det.raw)
+            return res
         box = vision.find_object(frame, self.c.ref, self.c.cfg.get("min_area_frac")) if self.c.ref.ready else None
         if self.c.ref.ready and box is None:
             return {"ok": True, "has_object": False}
@@ -127,6 +133,8 @@ class Orchestrator:
 
     async def _cycle(self, source: str, force: bool, first: Optional[np.ndarray]) -> dict:
         cfg, n = self.c.cfg, int(self.c.cfg.get("vote_frames"))
+        if self.c.model_state == "loading":
+            return {"ok": False, "error": "model_loading"}
         if self.c.detector.available:
             return await self._cycle_detect(source, first)
         if not self.c.classifier.available:
@@ -181,7 +189,7 @@ class Orchestrator:
         conf, low, _ = self._det_params()
         if dets is None:
             dets = d.detect(frame, conf)
-        best = det_mod.best_detection([x for x in dets if x.conf >= conf])
+        best = det_mod.best_detection(self._plausible(frame, [x for x in dets if x.conf >= conf]))
         if best is not None or not self.c.ref.ready:
             return best
         box = vision.find_object(frame, self.c.ref, cfg.get("min_area_frac"), int(cfg.get("presence_min_diff")))
@@ -190,10 +198,27 @@ class Orchestrator:
         h, w = frame.shape[:2]
         px, py = int(box.w * 0.15), int(box.h * 0.15)
         roi = (max(0, box.x - px), max(0, box.y - py), min(w, box.x + box.w + px), min(h, box.y + box.h + py))
-        best = det_mod.best_detection(d.detect_in(frame, roi, low))
+        best = det_mod.best_detection(self._plausible(frame, d.detect_in(frame, roi, low)))
         if best is not None:
             return best
         return det_mod.Det(box.x, box.y, box.x + box.w, box.y + box.h, 0.0, labels.LABEL_IDS.index(labels.FALLBACK))
+
+    def _plausible(self, frame: np.ndarray, dets: list) -> list:
+        """Drop detections that are almost certainly the background: boxes that are tiny, boxes that cover the whole
+        tray, and weak boxes over a region that looks exactly like the empty-tray photo."""
+        cfg = self.c.cfg
+        h, w = frame.shape[:2]
+        lo, hi, strong = float(cfg.get("det_min_area_frac")), float(cfg.get("det_max_area_frac")), float(cfg.get("det_bg_conf"))
+        out = []
+        for d in dets:
+            frac = d.area / float(h * w)
+            if frac < lo or frac > hi:
+                continue
+            if d.conf < strong and self.c.ref.ready and \
+                    vision.region_change(frame, self.c.ref, d.x1, d.y1, d.x2, d.y2) < max(3.0, 0.5 * float(cfg.get("presence_min_diff"))):
+                continue
+            out.append(d)
+        return out
 
     def _box_of(self, det: det_mod.Det, frame: np.ndarray) -> vision.Box:
         h, w = frame.shape[:2]
@@ -211,12 +236,15 @@ class Orchestrator:
     async def _cycle_detect(self, source: str, first: Optional[np.ndarray]) -> dict:
         cfg, n = self.c.cfg, int(self.c.cfg.get("vote_frames"))
         frames, dets, sharp, alls, blurry = [], [], [], [], False
+        t_cycle, det_ms = time.perf_counter(), 0.0
         for attempt in range(3):
             self._set("capture", attempt=attempt)
             frames = await self._grab(n, first if attempt == 0 else None)
             self._set("detect")
             # one low-threshold pass per frame: used both to find the item and to score every bin
+            t_det = time.perf_counter()
             alls = [self.c.detector.detect(f, self.SCORE_FLOOR) for f in frames]
+            det_ms += (time.perf_counter() - t_det) * 1000.0
             dets = [self._locate(f, a) for f, a in zip(frames, alls)]
             if not any(dets):
                 return {"ok": True, "has_object": False}
@@ -243,6 +271,15 @@ class Orchestrator:
                 sc += det_mod.class_scores(a, d) * w
                 wsum += w
         self._attach_scores(result, sc / wsum if wsum else sc)
+        raw: dict[str, float] = {}
+        for a, d, w in zip(alls, dets, weights):
+            if d is not None:
+                for k, v in det_mod.raw_scores(a, d).items():
+                    raw[k] = raw.get(k, 0.0) + v * w
+        self._attach_item(result, {k: v / wsum for k, v in raw.items()} if wsum else {}, best.raw)
+        result["timing"] = {"detect_ms": round(det_ms / max(1, len(frames) * (attempt + 1)), 1), "frames": len(frames),
+                            "total_ms": round((time.perf_counter() - t_cycle) * 1000.0)}
+        self._pool_uncertain(frames[idx], result, best, source)
         return await self._finish(result, vision.crop_box(frames[idx], box), source)
 
     def _attach_scores(self, result: dict, scores) -> None:
@@ -252,12 +289,59 @@ class Orchestrator:
         result["scores"] = sc
         result["margin"] = round(top[0] - top[1], 4)
 
+    def _pool_uncertain(self, frame: np.ndarray, result: dict, best: det_mod.Det, source: str) -> None:
+        """Save the frame for the next training round when the model was unsure: below the threshold, or two raw
+        classes nearly tied. Cue-only hits (the model saw nothing at all) are the most useful ones."""
+        if not self.c.cfg.get("al_pool"):
+            return
+        sc = sorted(result.get("raw_scores", {}).values(), reverse=True) + [0.0, 0.0]
+        close = sc[0] > 0 and sc[0] - sc[1] < float(self.c.cfg.get("al_pool_margin"))
+        why = "uncertain" if result["uncertain"] else "no_detection" if best.conf == 0.0 else "close_call" if close else ""
+        if not why:
+            return
+        raw_idx = self.c.detector.raw_index(result.get("item") or "")
+        try:
+            self.c.pool.save_uncertain(frame, [best.x1, best.y1, best.x2, best.y2], raw_idx if best.conf > 0 else None, {
+                "why": why, "item": result.get("item"), "item_conf": result.get("item_conf"), "label": result["label"],
+                "confidence": result["confidence"], "raw_scores": result.get("raw_scores", {}), "source": source})
+            result["pooled"] = why
+        except OSError as exc:
+            log.warning("al_pool: %s", exc)
+
+    async def capture_empty(self) -> dict:
+        """Photo of the empty tray: becomes the change reference AND a negative training sample (the dataset has none)."""
+        cap = self.c.cfg.get("capture")
+        frame = vision.decode_jpeg(await self.c.cam.capture(cap["res"], cap["q"]))
+        if frame is None:
+            raise DeviceError("bad frame")
+        found = []
+        if self.c.detector.available:
+            found = [{"item": d.raw or d.label, "conf": round(d.conf, 3)} for d in self.c.detector.detect(frame, self._det_params()[0])]
+        if found:   # something is on the tray: do not teach the model that this is background
+            return {"ok": False, "error": "tray_not_empty", "detections": found}
+        self.c.ref.set(frame)
+        self.c.save_reference(frame)
+        name = self.c.pool.save_empty(frame)
+        return {"ok": True, "saved": name, "pool": self.c.pool.counts()}
+
+    def _attach_item(self, result: dict, raw: dict, voted: str = "") -> None:
+        """The model's own class for the item (7 classes, English names) and the score of every raw class.
+        item = what the model saw; label/bin = what the system decided. They differ when the decision was uncertain."""
+        scores = {k: round(float(v), 4) for k, v in sorted(raw.items(), key=lambda kv: -kv[1])}
+        item = voted if voted in scores else next(iter(scores), "")
+        result["item"] = item or None
+        result["item_conf"] = scores.get(item) if item else None
+        result["raw_scores"] = scores
+
     async def _finish(self, result: dict, crop, source: str) -> dict:
         """Show the decision at once, then send it to the actuator and update the same result when done."""
         result["dispatch"] = {"state": "pending", "job_id": "", "ms": 0}
         self.c.bus.publish("result", {**result, "dispatch": dict(result["dispatch"])})  # snapshot: dict mutates below
         await self._dispatch(result)
-        rec = self.c.history.add(result["label"], result["confidence"], result["uncertain"], source, crop)
+        rec = self.c.history.add(result["label"], result["confidence"], result["uncertain"], source, crop,
+                                 weight_g=result.get("weight_g"), price_vnd=result.get("price_vnd"),
+                                 item=result.get("item"), item_conf=result.get("item_conf"),
+                                 raw_scores=result.get("raw_scores"))
         result["id"] = rec["id"]
         self.last = result
         self.c.bus.publish("result", result)
@@ -272,6 +356,8 @@ class Orchestrator:
             "box": box.as_list() if box else None,
             "frame": [frame.shape[1], frame.shape[0]], "source": source,
             "dispatched": False, "job_id": "", "job_done": False, "ts": time.time(),
+            "weighed": False, "weight_g": None, "price_vnd": None,   # filled when the bin has the load cell
+            "item": None, "item_conf": None, "raw_scores": {},       # the detector's own 7 classes (filled in detect mode)
         }
 
     async def _bin_full(self, bin_no: int) -> bool:
@@ -279,7 +365,11 @@ class Orchestrator:
         st = await self._status(max_age=1.5)
         flags = st.get("full")
         if isinstance(flags, list) and 1 <= bin_no <= len(flags):
-            return bool(flags[bin_no - 1])
+            if flags[bin_no - 1]:   # never refuse an item on a stale flag: the bin may have been emptied a moment ago
+                st = await self._status(max_age=0)
+                flags = st.get("full") if st else None
+                return bool(isinstance(flags, list) and bin_no <= len(flags) and flags[bin_no - 1])
+            return False
         return bin_no == 1 and bool(st.get("bin1_full"))
 
     async def _dispatch(self, result: dict) -> None:
@@ -291,7 +381,7 @@ class Orchestrator:
         try:
             if await self._bin_full(result["bin"]):
                 result["error"], info["state"] = "bin_full", "bin_full"
-                self._full_until = time.monotonic() + 10.0
+                self._full_bin = result["bin"]
                 self.c.bus.publish("alert", {"kind": "bin_full", "bin": result["bin"]})
                 return
             deadline = time.monotonic() + float(self.c.cfg.get("job_timeout_sec"))
@@ -309,12 +399,27 @@ class Orchestrator:
             self._set("wait", job_id=result["job_id"])
             result["job_done"] = await self._wait_job(result["job_id"])
             info["state"] = "done" if result["job_done"] else "timeout"
+            if result["job_done"]:
+                self._apply_weight(result)
             if not result["job_done"]:
                 result["error"] = "job timeout"
         except DeviceError as exc:
             result["error"], info["state"] = str(exc), "error"
         finally:
             info["ms"] = int((time.monotonic() - t0) * 1000)
+
+    def _apply_weight(self, result: dict) -> None:
+        """If the bin has the load cell, the actuator reports the item's weight with the id of the job that weighed it.
+        weighed: this bin has a scale; weight_g: grams, None when it could not be weighed (never a guess)."""
+        st = self._done_status
+        if not st or not result.get("job_id") or st.get("last_item_job") != result["job_id"]:
+            return
+        g = st.get("last_item_g")
+        g = round(float(g), 1) if isinstance(g, (int, float)) else None
+        per_kg = (self.c.cfg.get("price_per_kg") or {}).get(result["label"], 0) or 0
+        result["weighed"] = True
+        result["weight_g"] = g
+        result["price_vnd"] = int(round(g / 1000.0 * per_kg)) if g is not None else None
 
     async def _status(self, max_age: float = 1.5) -> dict:
         """Latest actuator status from the monitor; polls directly only when the monitor is stale."""
@@ -327,8 +432,39 @@ class Orchestrator:
         self._store_status(st)
         return st
 
+    def _track_full(self, st: dict) -> None:
+        """Publish a `bin_full` event whenever a bin turns full or stops being full (only bins with a sensor can)."""
+        flags = st.get("full")
+        if not isinstance(flags, list):
+            return
+        now, prev = [bool(f) for f in flags], self._full_flags
+        self._full_flags = now
+        fill = st.get("fill_cm") if isinstance(st.get("fill_cm"), list) else []
+        for i, f in enumerate(now, 1):
+            if (prev is not None and i <= len(prev) and prev[i - 1] == f) or (prev is None and not f):
+                continue
+            by_scale = i == st.get("scale_bin")
+            info = {"bin": i, "full": f, "dist_cm": fill[i - 1] if i <= len(fill) else None,
+                    "weight_g": st.get("weight_g") if by_scale else None}
+            log.warning("bin %d %s", i, "FULL" if f else "no longer full")
+            self.c.bus.publish("bin_full", info)
+
+    async def _full_blocks(self) -> bool:
+        """True while the bin that refused the last item is still full. Re-reads the status itself: the monitor only polls
+        while a browser is connected."""
+        b = self._full_bin
+        if not b:
+            return False
+        st = await self._status(max_age=0)
+        flags = st.get("full") if st else None
+        if isinstance(flags, list) and 1 <= b <= len(flags) and flags[b - 1]:
+            return True
+        self._full_bin = 0
+        return False
+
     def _store_status(self, st: dict) -> None:
         self.act_status, self.act_ts = st, time.monotonic()
+        self._track_full(st)
         self._act_evt.set()
         self._act_evt = asyncio.Event()
 
@@ -347,6 +483,7 @@ class Orchestrator:
                     st = await self._status(max_age=0)
                     await asyncio.sleep(0.25)
                 if st.get("job_id") == job_id and st.get("job_done"):
+                    self._done_status = st   # carries last_item_g / last_item_job of this very job
                     return True
                 if st.get("step") and st["step"] != step:
                     step = st["step"]
@@ -362,7 +499,11 @@ class Orchestrator:
         while True:
             await asyncio.sleep(float(self.c.cfg.get("auto_interval_sec")))
             detect_mode = self.c.detector.available
-            if not self.auto or self._lock.locked() or time.monotonic() < self._full_until or (not detect_mode and not self.c.ref.ready):
+            if (not self.auto or self.c.model_state != "ready" or self._lock.locked()
+                    or (not detect_mode and not self.c.ref.ready)):
+                streak = 0
+                continue
+            if await self._full_blocks():     # the item stays on the tray until its bin is emptied
                 streak = 0
                 continue
             try:
@@ -398,6 +539,60 @@ class Orchestrator:
         q.pop("uptime_s", None)
         return json.dumps(q, sort_keys=True, default=str)
 
+    async def _sync_config(self, st: dict) -> None:
+        """Keep server/var/device_config.json in step with the board's saved calibration and scale data.
+        - board has data saved (calib_saved / scale_saved) and its revision changed -> copy it to the file;
+        - board has nothing saved (fresh or erased flash) and the file has data -> push the file to the board.
+        The file is only ever written from a board that really has saved data, never from factory defaults."""
+        if "calib_saved" not in st:       # older firmware: no backup support
+            return
+        now = time.monotonic()
+        try:
+            await self._sync_one(st, "calib", st["calib_saved"], st.get("calib_ver"), now,
+                                 self.c.act.calib_get, self.c.act.calib_set)
+            await self._sync_one(st, "scale", st.get("scale_saved", False), st.get("scale_rev"), now,
+                                 self.c.act.scale_get, self._push_scale)
+        except DeviceError:
+            pass
+
+    async def _push_scale(self, values: dict) -> dict:
+        code, data = await self.c.act.scale_set({k: values[k] for k in ("offset", "factor", "cal") if k in values})
+        if code >= 400:
+            raise DeviceError(f"scale restore refused: {data}")
+        return data
+
+    async def _sync_one(self, st, key, saved, rev, now, fetch, push) -> None:
+        seen, tried = self._cfg_seen, self._cfg_tried
+        if saved:
+            if seen.get(key) == rev:
+                return
+            data = await fetch()
+            for volatile in ("version", "rev", "saved"):   # change on every save: would rewrite the file for nothing
+                data.pop(volatile, None)
+            seen[key] = rev
+            if self.c.backup.put("actuator", key, data):
+                log.info("backup: actuator %s saved to %s", key, self.c.backup.path.name)
+            return
+        stored = self.c.backup.get("actuator").get(key)
+        if stored and now - tried.get(key, -1e9) > 30.0:       # retry at most every 30 s
+            tried[key] = now
+            await push(stored)
+            log.info("restore: actuator %s pushed from %s", key, self.c.backup.path.name)
+            self.c.bus.publish("restore", {"role": "actuator", "what": key})
+            seen.pop(key, None)
+
+    async def restore_now(self) -> dict:
+        """Manual: push everything in the file to the board (also when the board has saved data)."""
+        stored, done = self.c.backup.get("actuator"), []
+        if "calib" in stored:
+            await self.c.act.calib_set(stored["calib"])
+            done.append("calib")
+        if "scale" in stored:
+            await self._push_scale(stored["scale"])
+            done.append("scale")
+        self._cfg_seen.clear()
+        return {"ok": True, "restored": done}
+
     async def status_loop(self) -> None:
         """Actuator monitor: the single poller of GET /status. 1 s idle, 250 ms while a job runs.
         SSE gets a message only when something changed (plus a 5 s heartbeat)."""
@@ -413,6 +608,7 @@ class Orchestrator:
                 st = {"online": False}
             if st["online"]:
                 self._store_status(st)
+                await self._sync_config(st)
             sig, now = self._signature(st), time.monotonic()
             if sig != last_sig or now - last_pub > 5.0:
                 self.c.bus.publish("actuator", st)

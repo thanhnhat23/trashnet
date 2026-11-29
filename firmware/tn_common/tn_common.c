@@ -1,4 +1,5 @@
 #include "tn_common.h"
+#include "prov_page.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -18,6 +19,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "lwip/sockets.h"
+#include "dhcpserver/dhcpserver.h"
 #include "mdns.h"
 #include "nvs.h"
 #include "nvs_flash.h"
@@ -25,11 +27,15 @@
 static const char *TAG = "tn";
 #define NVS_NS "trashnet"
 #define UDP_PORT 5005
-#define FAIL_BEFORE_PROV 20
+#define FAIL_BEFORE_PROV 4   /* ~15 s of failed connects, then the setup network appears (AP+STA) */
 
+/* Dev convenience: a Wi-Fi to join when none is saved. EMPTY by default, so a fresh board opens the setup network
+   (captive page, nothing to type in code). To restore the old behaviour build with
+   -DDEFAULT_WIFI_SSID=\"MyWifi\" -DDEFAULT_WIFI_PASS=\"secret\". If the default cannot connect, the setup network shows up
+   after ~15 s (page at http://192.168.4.1:8080). */
 #ifndef DEFAULT_WIFI_SSID
-#define DEFAULT_WIFI_SSID "Long Nhat"
-#define DEFAULT_WIFI_PASS "hoichirua"
+#define DEFAULT_WIFI_SSID ""
+#define DEFAULT_WIFI_PASS ""
 #endif
 
 static const tn_cfg_t *g_cfg;
@@ -38,6 +44,7 @@ static volatile bool g_connected;
 static int g_retry;
 static httpd_handle_t g_prov;
 static bool g_prov_only;
+static bool g_dns_started;
 
 /* ---------- NVS ---------- */
 esp_err_t tn_nvs_get_str(const char *key, char *out, size_t cap) {
@@ -129,7 +136,7 @@ esp_err_t tn_ota_handler(httpd_req_t *req) {
 
 /* ---------- Provisioning (SoftAP) ---------- */
 static esp_err_t wifi_post(httpd_req_t *req) {
-    char body[256];
+    char body[448];
     if (tn_read_body(req, body, sizeof body) <= 0) return tn_send_err(req, "400 Bad Request", "body");
     cJSON *j = cJSON_Parse(body);
     const cJSON *ssid = j ? cJSON_GetObjectItem(j, "ssid") : NULL;
@@ -165,54 +172,150 @@ static esp_err_t prov_info_get(httpd_req_t *req) {
     return tn_send_json(req, b);
 }
 
-static esp_err_t prov_index_get(httpd_req_t *req) {
-    const char *html =
-        "<!DOCTYPE html><html><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">"
-        "<title>TrashNet WiFi Setup</title>"
-        "<style>body{font-family:system-ui,-apple-system,sans-serif;padding:24px;max-width:360px;margin:auto;background:#f8fafc;color:#0f172a}"
-        "h2{margin-bottom:6px;font-size:20px}p{color:#64748b;font-size:14px;margin-top:0}"
-        "input,button{width:100%;padding:12px;margin:8px 0;box-sizing:border-box;border-radius:6px;border:1px solid #cbd5e1;font-size:15px}"
-        "button{background:#2563eb;color:#fff;border:none;font-weight:600;cursor:pointer;margin-top:14px}"
-        "#msg{display:none;padding:12px;margin-top:14px;border-radius:6px;background:#dcfce7;color:#166534;font-size:14px}"
-        "</style></head><body><h2>TrashNet WiFi Setup</h2><p>Nhập thông tin WiFi để thiết bị kết nối vào mạng.</p>"
-        "<form onsubmit=\"event.preventDefault();var s=this.ssid.value,p=this.pass.value;"
-        "fetch('/wifi',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({ssid:s,pass:p})})"
-        ".then(r=>r.json()).then(d=>{document.getElementById('msg').style.display='block';setTimeout(()=>location.reload(),4000)})"
-        ".catch(e=>alert('Lỗi gửi cấu hình!'))\">"
-        "<label>Tên WiFi (SSID):</label><input name=\"ssid\" required autofocus>"
-        "<label>Mật khẩu WiFi:</label><input name=\"pass\" type=\"password\">"
-        "<button type=\"submit\">Lưu và Kết Nối</button></form>"
-        "<div id=\"msg\">Đã lưu thành công! Thiết bị đang khởi động lại...</div></body></html>";
+/* ---- provisioning web page: GET / (page), GET /scan (nearby networks), POST /wifi (save) ---- */
+static esp_err_t prov_page_get(httpd_req_t *req) {
     httpd_resp_set_type(req, "text/html; charset=utf-8");
-    return httpd_resp_sendstr(req, html);
+    httpd_resp_set_hdr(req, "Cache-Control", "no-store");
+    return httpd_resp_send(req, PROV_PAGE, sizeof PROV_PAGE - 1);
 }
 
-/* AP-only: provisioning owns port 80. AP+STA fallback: role server keeps 80, provisioning moves to 8080. */
-static void start_prov_server(bool with_sta) {
+/* Scanning needs the STA interface, so the provisioning AP always runs as AP+STA. Strongest entry per SSID, max 20. */
+static esp_err_t prov_scan_get(httpd_req_t *req) {
+    wifi_scan_config_t sc = {
+        .scan_type = WIFI_SCAN_TYPE_ACTIVE,
+        .scan_time.active.min = 50,
+        .scan_time.active.max = 120,
+    };
+    if (esp_wifi_scan_start(&sc, true) != ESP_OK) return tn_send_json(req, "[]");
+    uint16_t n = 20;
+    wifi_ap_record_t *rec = calloc(n, sizeof *rec);
+    if (!rec) return tn_send_err(req, "500 Internal Server Error", "mem");
+    esp_wifi_scan_get_ap_records(&n, rec);   /* sorted by signal, strongest first */
+    cJSON *arr = cJSON_CreateArray();
+    for (int i = 0; i < n; i++) {
+        const char *ssid = (const char *)rec[i].ssid;
+        if (!ssid[0]) continue;
+        bool dup = false;
+        for (int j = 0; j < i; j++) if (strcmp(ssid, (const char *)rec[j].ssid) == 0) { dup = true; break; }
+        if (dup) continue;
+        cJSON *o = cJSON_CreateObject();
+        cJSON_AddStringToObject(o, "ssid", ssid);
+        cJSON_AddNumberToObject(o, "rssi", rec[i].rssi);
+        cJSON_AddBoolToObject(o, "lock", rec[i].authmode != WIFI_AUTH_OPEN);
+        cJSON_AddItemToArray(arr, o);
+    }
+    free(rec);
+    char *txt = cJSON_PrintUnformatted(arr);
+    cJSON_Delete(arr);
+    if (!txt) return tn_send_err(req, "500 Internal Server Error", "mem");
+    esp_err_t e = tn_send_json(req, txt);
+    free(txt);
+    return e;
+}
+
+/* Captive portal: any unknown URL (phones probe /generate_204, /hotspot-detect.html ...) goes to the page. */
+static esp_err_t prov_redirect(httpd_req_t *req, httpd_err_code_t err) {
+    httpd_resp_set_status(req, "302 Found");
+    httpd_resp_set_hdr(req, "Location", "http://192.168.4.1/");
+    httpd_resp_set_type(req, "text/html; charset=utf-8");
+    static const char rdr[] = "<!DOCTYPE html><html><head><meta http-equiv=\"refresh\" content=\"0;url=http://192.168.4.1/\"></head><body>Redirecting to <a href=\"http://192.168.4.1/\">TrashNet WiFi Setup</a>...</body></html>";
+    return httpd_resp_send(req, rdr, sizeof(rdr) - 1);
+}
+
+/* Tiny DNS server: answers every A query with the AP address so the phone opens the page by itself. */
+static void dns_task(void *arg) {
+    int s = socket(AF_INET, SOCK_DGRAM, IPPROTO_IP);
+    struct sockaddr_in a = {.sin_family = AF_INET, .sin_port = htons(53), .sin_addr.s_addr = htonl(INADDR_ANY)};
+    if (s < 0 || bind(s, (struct sockaddr *)&a, sizeof a) < 0) { ESP_LOGW(TAG, "dns: bind failed"); vTaskDelete(NULL); return; }
+    ESP_LOGI(TAG, "DNS captive portal server active on port 53");
+    uint8_t buf[256];
+    for (;;) {
+        struct sockaddr_in from;
+        socklen_t fl = sizeof from;
+        int n = recvfrom(s, buf, sizeof buf - 16, 0, (struct sockaddr *)&from, &fl);
+        if (n < 17 || (buf[2] & 0x80)) continue;                 /* too short, or not a query */
+        int i = 12;
+        while (i < n && buf[i]) i += buf[i] + 1;                  /* skip the question name */
+        if (i + 5 > n) continue;
+        int qend = i + 5;                                         /* name end + type(2) + class(2) */
+        bool is_a = buf[i + 1] == 0 && (buf[i + 2] == 1 || buf[i + 2] == 255);
+        buf[2] = 0x84; buf[3] = 0x00;                             /* response, Authoritative Answer, No Error */
+        buf[4] = 0; buf[5] = 1;                                   /* one question */
+        buf[6] = 0; buf[7] = is_a ? 1 : 0;                        /* answers: A only, nothing for AAAA etc. */
+        buf[8] = buf[9] = buf[10] = buf[11] = 0;
+        int len = qend;
+        if (is_a) {
+            static const uint8_t ans[] = {0xC0, 0x0C, 0, 1, 0, 1, 0, 0, 0, 60, 0, 4, 192, 168, 4, 1};
+            memcpy(buf + len, ans, sizeof ans);
+            len += sizeof ans;
+        }
+        sendto(s, buf, len, 0, (struct sockaddr *)&from, fl);
+    }
+}
+
+void tn_prov_register_routes(httpd_handle_t server) {
+    if (!server) return;
+    httpd_uri_t post = {.uri = "/wifi", .method = HTTP_POST, .handler = wifi_post};
+    httpd_uri_t page = {.uri = "/", .method = HTTP_GET, .handler = prov_page_get};
+    httpd_uri_t scan = {.uri = "/scan", .method = HTTP_GET, .handler = prov_scan_get};
+    httpd_register_uri_handler(server, &post);
+    httpd_register_uri_handler(server, &scan);
+    httpd_register_uri_handler(server, &page);
+    httpd_register_err_handler(server, HTTPD_404_NOT_FOUND, prov_redirect);
+}
+
+/* Dedicated provisioning server when in setup mode (!with_sta). */
+static void start_prov_server(void) {
     if (g_prov) return;
     httpd_config_t c = HTTPD_DEFAULT_CONFIG();
-    c.server_port = with_sta ? 8080 : 80;
+    c.server_port = 80;
     c.ctrl_port = 32769;
+    c.stack_size = 6144;
+    c.max_uri_handlers = 8;
     if (httpd_start(&g_prov, &c) != ESP_OK) return;
-    httpd_uri_t post = {.uri = "/wifi", .method = HTTP_POST, .handler = wifi_post};
     httpd_uri_t info = {.uri = "/status", .method = HTTP_GET, .handler = prov_info_get};
-    httpd_uri_t index = {.uri = "/", .method = HTTP_GET, .handler = prov_index_get};
-    httpd_register_uri_handler(g_prov, &post);
-    httpd_register_uri_handler(g_prov, &index);
-    if (!with_sta) httpd_register_uri_handler(g_prov, &info);
+    httpd_register_uri_handler(g_prov, &info);
+    tn_prov_register_routes(g_prov);
+}
+
+/* Captive portal needs the DHCP server to hand out the AP itself as DNS and Captive Portal URI (Option 114). */
+static void captive_dhcp(esp_netif_t *ap_if) {
+    if (!ap_if) return;
+    esp_netif_ip_info_t ip;
+    if (esp_netif_get_ip_info(ap_if, &ip) != ESP_OK) return;
+    esp_netif_dns_info_t dns = {0};
+    dns.ip.type = ESP_IPADDR_TYPE_V4;
+    dns.ip.u_addr.ip4.addr = ip.ip.addr;
+    dhcps_offer_t offer = OFFER_DNS;
+    char uri[] = "http://192.168.4.1/";
+    esp_netif_dhcps_stop(ap_if);
+    esp_netif_set_dns_info(ap_if, ESP_NETIF_DNS_MAIN, &dns);
+    esp_netif_dhcps_option(ap_if, ESP_NETIF_OP_SET, ESP_NETIF_DOMAIN_NAME_SERVER, &offer, sizeof offer);
+    esp_netif_dhcps_option(ap_if, ESP_NETIF_OP_SET, ESP_NETIF_CAPTIVEPORTAL_URI, uri, strlen(uri));
+    esp_netif_dhcps_start(ap_if);
 }
 
 static void start_softap(bool with_sta) {
-    esp_netif_create_default_wifi_ap();
+    esp_netif_t *ap_if = esp_netif_get_handle_from_ifkey("WIFI_AP_DEF");
+    if (!ap_if) ap_if = esp_netif_create_default_wifi_ap();
     wifi_config_t ap = {0};
     snprintf((char *)ap.ap.ssid, sizeof ap.ap.ssid, "TrashNet-%s-%s", g_cfg->role_upper, g_id + 8);
     ap.ap.ssid_len = strlen((char *)ap.ap.ssid);
-    ap.ap.max_connection = 2;
+    ap.ap.channel = 1;
+    ap.ap.max_connection = 4;
     ap.ap.authmode = WIFI_AUTH_OPEN;
-    esp_wifi_set_mode(with_sta ? WIFI_MODE_APSTA : WIFI_MODE_AP);
+    esp_wifi_set_mode(WIFI_MODE_APSTA);   /* AP+STA in both cases: the STA side is needed to scan for networks */
     esp_wifi_set_config(WIFI_IF_AP, &ap);
-    start_prov_server(with_sta);
-    ESP_LOGW(TAG, "provisioning AP: %s", ap.ap.ssid);
+    esp_wifi_start();                     /* no-op when already started (fallback case) */
+    captive_dhcp(ap_if);                  /* DHCP Option 114 + DNS -> this board */
+    if (!g_dns_started) {
+        g_dns_started = true;
+        xTaskCreate(dns_task, "tn_dns", 3072, NULL, 3, NULL);
+    }
+    if (!with_sta) {
+        start_prov_server();
+    }
+    ESP_LOGW(TAG, "provisioning AP: %s -> open http://192.168.4.1", ap.ap.ssid);
 }
 
 /* ---------- STA ---------- */
@@ -332,7 +435,7 @@ void tn_common_start(const tn_cfg_t *cfg) {
         } else {
             g_prov_only = true;
             start_softap(false);
-            ESP_LOGW(TAG, "no credentials: waiting for POST /wifi");
+            ESP_LOGW(TAG, "no credentials: open the setup page at http://192.168.4.1");
             return;
         }
     }

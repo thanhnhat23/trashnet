@@ -12,6 +12,8 @@ router = APIRouter(tags=["sort"])
 async def predict(request: Request):
     """Classify one JPEG (raw body or multipart field 'image'); never moves hardware."""
     c = tn(request)
+    if c.model_state == "loading":
+        return {"ok": False, "error": "model_loading"}
     if not (c.detector.available or c.classifier.available):
         return {"ok": False, "error": "model not loaded: " + (c.detector.error or c.classifier.error)}
     ctype = request.headers.get("content-type", "")

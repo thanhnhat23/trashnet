@@ -33,8 +33,28 @@ class _StatsPageState extends State<StatsPage> {
         const SizedBox(width: 8),
         Expanded(child: StatTile('Không chắc', '${s!['uncertain']}')),
       ]),
+      if (((s!['weighed'] ?? 0) as num) > 0) ...[
+        const SizedBox(height: 8),
+        Row(children: [
+          Expanded(child: StatTile('Khối lượng', fmtGrams(s!['weight_g'] as num?))),
+          const SizedBox(width: 8),
+          Expanded(child: StatTile('Quy đổi tiền', fmtVnd(s!['price_vnd'] as num?))),
+        ]),
+      ],
       const SectionTitle('Theo loại rác'),
       Donut([for (final b in tnBins) (label: b.nameVi, value: ((by[b.id] ?? 0) as num).toInt(), color: b.color)]),
+      if (((s!['by_item'] as Map?) ?? const {}).isNotEmpty) ...[
+        const SectionTitle('Theo lớp của model (7 lớp)'),
+        for (final e in (s!['by_item'] as Map).entries)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 2),
+            child: Row(children: [
+              Expanded(child: Text('${e.key}')),
+              Text('${e.value['n']} lần · tin cậy ${((((e.value['avg_conf'] ?? 0) as num)) * 100).round()}%',
+                  style: TextStyle(color: paletteOf(context).muted, fontSize: 13)),
+            ]),
+          ),
+      ],
       const SectionTitle('14 ngày gần nhất'),
       if (byDay.isEmpty) Text('Chưa có dữ liệu.', style: TextStyle(color: paletteOf(context).muted)),
       if (byDay.isNotEmpty) Columns([for (final d in byDay) ('${d['day']}'.substring(5), (d['n'] as num).toInt())]),

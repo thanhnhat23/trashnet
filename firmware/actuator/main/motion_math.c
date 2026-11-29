@@ -93,3 +93,23 @@ int tn_hyst_update(tn_hyst_t *h, int d, int on, int off, int need) {
     }
     return h->state;
 }
+
+int tn_us_reduce(const int *s, int n) {
+    int v[15], nv = 0, blind = 0;
+    if (n <= 0) return 0;
+    if (n > 15) n = 15;
+    for (int i = 0; i < n; i++) {
+        if (s[i] >= TN_US_BLIND_CM10) v[nv++] = s[i];
+        else if (s[i] > 0) blind++;
+    }
+    if (blind * 2 > n) return TN_US_NEAR_CM10;
+    return nv * 2 > n ? tn_median_int(v, nv) : 0;
+}
+
+int tn_level_update(tn_level_t *h, int d, int on, int need) {
+    if (d <= 0) return h->state;             /* no echo: keep the level */
+    int now = d <= on;
+    if (now == h->state) h->streak = 0;
+    else if (++h->streak >= need) { h->state = now; h->streak = 0; }
+    return h->state;
+}

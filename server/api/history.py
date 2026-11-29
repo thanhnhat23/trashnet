@@ -1,6 +1,6 @@
 """History routes."""
 from fastapi import APIRouter, Depends, HTTPException, Request
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 
 from api.deps import require_key, tn
 
@@ -16,6 +16,12 @@ async def list_history(request: Request, limit: int = 100, offset: int = 0, labe
 @router.get("/stats")
 async def stats(request: Request):
     return tn(request).history.stats()
+
+
+@router.get("/export.csv")
+async def export_csv(request: Request):
+    return Response("\ufeff" + tn(request).history.export_csv(), media_type="text/csv; charset=utf-8",
+                    headers={"Content-Disposition": 'attachment; filename="trashnet-history.csv"'})
 
 
 @router.get("/{rec_id}/thumb")

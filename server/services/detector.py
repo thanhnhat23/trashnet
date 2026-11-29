@@ -1,6 +1,7 @@
 """YOLO detection (bounding boxes) used to find AND classify the waste on the tray."""
 import json
 import logging
+import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, Optional, Sequence
@@ -27,6 +28,7 @@ class Det:
     y2: int
     conf: float
     cls: int
+    raw: str = ""   # the model's own class name (Battery, Bio, Glass, Mask, Metal, Paper, Plastic); "" when unknown
 
     @property
     def label(self) -> str:
@@ -37,7 +39,7 @@ class Det:
         return max(0, self.x2 - self.x1) * max(0, self.y2 - self.y1)
 
     def shifted(self, dx: int, dy: int) -> "Det":
-        return Det(self.x1 + dx, self.y1 + dy, self.x2 + dx, self.y2 + dy, self.conf, self.cls)
+        return Det(self.x1 + dx, self.y1 + dy, self.x2 + dx, self.y2 + dy, self.conf, self.cls, self.raw)
 
 
 def iou(a: Det, b: Det) -> float:
@@ -55,6 +57,15 @@ def class_scores(dets: Sequence[Det], target: Det, min_iou: float = 0.3) -> np.n
     for d in dets:
         if d is target or iou(d, target) >= min_iou:
             out[d.cls] = max(out[d.cls], d.conf)
+    return out
+
+
+def raw_scores(dets: Sequence[Det], target: Det, min_iou: float = 0.3) -> dict[str, float]:
+    """Same as class_scores but per RAW class of the model (7 classes), for tuning the training."""
+    out: dict[str, float] = {}
+    for d in dets:
+        if d.raw and (d is target or iou(d, target) >= min_iou):
+            out[d.raw] = max(out.get(d.raw, 0.0), d.conf)
     return out
 
 
@@ -78,7 +89,12 @@ def vote_detections(per_frame: Sequence[Optional[Det]], weights: Sequence[float]
     best = max(cands, key=lambda d: d.conf)
     # confidence of the winner = its mean per-frame confidence, scaled by how many frames agreed
     agree = len(cands) / max(1, sum(d is not None for d in per_frame))
-    best = Det(best.x1, best.y1, best.x2, best.y2, float(np.mean([d.conf for d in cands]) * (0.6 + 0.4 * agree)), win)
+    raw_sum: dict[str, float] = {}
+    for d in cands:
+        if d.raw:
+            raw_sum[d.raw] = raw_sum.get(d.raw, 0.0) + d.conf
+    raw = max(raw_sum, key=raw_sum.get) if raw_sum else ""
+    best = Det(best.x1, best.y1, best.x2, best.y2, float(np.mean([d.conf for d in cands]) * (0.6 + 0.4 * agree)), win, raw)
     return probs, best
 
 
@@ -96,6 +112,10 @@ class Detector:
         self._fn = predict_fn
         self._model = None
         self._order: dict[int, int] = {}
+        self._raw: dict[int, str] = {}      # model class index -> raw class name
+        self.last_ms = 0.0                  # duration of the last predict call
+        self.avg_ms = 0.0                   # moving average of it
+        self.calls = 0
         self._read_metrics()
 
     @property
@@ -123,6 +143,7 @@ class Detector:
             self._model = YOLO(str(self.model_path))
             names = {int(k): v for k, v in self._model.names.items()}
             self._order = {i: labels.LABEL_IDS.index(labels.to_canonical(n)) for i, n in names.items() if labels.to_canonical(n) in labels.LABEL_IDS}
+            self._raw = {i: str(n) for i, n in names.items() if i in self._order}
             self._fn = self._yolo_detect
             self._read_metrics()
             return True
@@ -137,7 +158,7 @@ class Detector:
         for (x1, y1, x2, y2), c, k in zip(res.boxes.xyxy.cpu().numpy(), res.boxes.conf.cpu().numpy(),
                                           res.boxes.cls.cpu().numpy()):
             if int(k) in self._order:
-                rows.append((x1, y1, x2, y2, float(c), self._order[int(k)]))
+                rows.append((x1, y1, x2, y2, float(c), self._order[int(k)], self._raw.get(int(k), "")))
         return rows
 
     def detect(self, frame_bgr: np.ndarray, conf: Optional[float] = None) -> list[Det]:
@@ -145,10 +166,16 @@ class Detector:
         if not self.available:
             raise RuntimeError("detector not loaded")
         h, w = frame_bgr.shape[:2]
+        t0 = time.perf_counter()
         rows = self._fn(np.ascontiguousarray(frame_bgr[:, :, ::-1]), self.conf if conf is None else conf)
+        self.last_ms = (time.perf_counter() - t0) * 1000.0
+        self.avg_ms = self.last_ms if not self.calls else 0.8 * self.avg_ms + 0.2 * self.last_ms
+        self.calls += 1
         out = []
-        for x1, y1, x2, y2, c, k in rows:
-            d = Det(int(max(0, x1)), int(max(0, y1)), int(min(w, x2)), int(min(h, y2)), float(c), int(k))
+        for row in rows:   # (x1, y1, x2, y2, conf, bin class[, raw class name])
+            x1, y1, x2, y2, c, k = row[:6]
+            d = Det(int(max(0, x1)), int(max(0, y1)), int(min(w, x2)), int(min(h, y2)), float(c), int(k),
+                    str(row[6]) if len(row) > 6 else "")
             if d.area > 0:
                 out.append(d)
         return out
@@ -158,3 +185,26 @@ class Detector:
         x1, y1, x2, y2 = roi
         sub = frame_bgr[y1:y2, x1:x2]
         return [d.shifted(x1, y1) for d in self.detect(sub, conf)]
+
+    def raw_index(self, name: str) -> Optional[int]:
+        """Index of a raw class name in the model / data.yaml order (None when unknown)."""
+        for i, n in self._raw.items():
+            if n == name:
+                return i
+        names = self.metrics.get("classes") or []
+        return names.index(name) if name in names else None
+
+    def info(self) -> dict:
+        """What the web 'model' card shows: file, size, training metrics, thresholds, speed."""
+        m = self.metrics
+        try:
+            st = self.model_path.stat()
+            size_mb, mtime = round(st.st_size / 1e6, 1), st.st_mtime
+        except OSError:
+            size_mb, mtime = None, None
+        return {"file": self.model_path.name, "size_mb": size_mb, "mtime": mtime, "loaded": self._model is not None,
+                "classes": [self._raw[i] for i in sorted(self._raw)] or m.get("classes", []), "source": m.get("source"),
+                "trained_at": m.get("trained_at"), "precision": m.get("precision"), "recall": m.get("recall"),
+                "val_images": m.get("val_images"), "imgsz": self.imgsz, "conf": self.conf,
+                "conf_low": self.conf_low, "tau": self.tau, "map50": m.get("map50"), "map50_95": m.get("map50_95"),
+                "epoch": m.get("epoch"), "ms_last": round(self.last_ms, 1), "ms_avg": round(self.avg_ms, 1), "calls": self.calls}

@@ -8,6 +8,7 @@ export function mount(root) {
   const filter = h('select', {}, h('option', { value: '' }, 'Tất cả'),
     store.get().labels.map((b) => h('option', { value: b.id }, b.name_vi)));
   const clear = h('button', {}, 'Xóa tất cả');
+  const csv = h('a', { class: 'btn', href: '/api/v1/history/export.csv', download: 'trashnet-history.csv' }, 'Tải CSV');
   let alive = true;
 
   async function load() {
@@ -24,7 +25,7 @@ export function mount(root) {
     try { await api.del('/history'); load(); } catch (e) { toast(e.message); }
   });
 
-  root.replaceChildren(h('h2', {}, 'Lịch sử'), h('div', { class: 'row' }, filter, clear), list);
+  root.replaceChildren(h('h2', {}, 'Lịch sử'), h('div', { class: 'row' }, filter, csv, clear), list);
   load();
   const off = store.on((s) => { if (s.result?.id) load(); });
   return () => { alive = false; off(); };

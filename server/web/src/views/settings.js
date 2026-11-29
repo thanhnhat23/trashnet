@@ -19,6 +19,16 @@ const SECTIONS = [
         tip: 'Ảnh kém nét hơn mức này thì chụp lại (tối đa 3 lần). Nếu máy chụp lại liên tục thì giảm xuống. Nên đặt 30–80.' },
       { key: 'min_area_frac', kind: 'pct', step: 0.005, max: 0.2, name: 'Kích thước vật tối thiểu', adv: true,
         tip: 'Tính theo phần trăm khung hình. Vật nhỏ hơn mức này bị bỏ qua (coi là bụi hoặc nhiễu). Nên đặt 1–3%.' },
+      { key: 'det_bg_conf', kind: 'pct', name: 'Tin cậy để bỏ qua kiểm tra nền', adv: true,
+        tip: 'Box có độ tin cậy thấp hơn mức này phải khác ảnh khay trống mới được tính là vật; nếu giống hệt khay trống thì coi là báo nhầm trên nền. Cần đã chụp khay trống. Nên đặt 50–70%.' },
+      { key: 'det_min_area_frac', kind: 'pct', step: 0.001, max: 0.1, name: 'Box nhỏ nhất được tính', adv: true,
+        tip: 'Box nhỏ hơn mức này (theo phần trăm khung hình) bị coi là nhiễu. Nên đặt 0,2–1%.' },
+      { key: 'det_max_area_frac', kind: 'pct', step: 0.05, max: 1, name: 'Box lớn nhất được tính', adv: true,
+        tip: 'Box phủ gần hết khung hình thường là cả khay chứ không phải một vật. Nên đặt 70–85%.' },
+      { key: 'al_pool', kind: 'bool', name: 'Lưu ảnh model không chắc', adv: true,
+        tip: 'Tự lưu ảnh model không chắc hoặc phân vân giữa hai lớp vào thư mục al_pool của server, để gắn nhãn lại và huấn luyện vòng sau (xem ml/al_review.py --pool).' },
+      { key: 'al_pool_margin', kind: 'pct', step: 0.01, max: 0.5, name: 'Phân vân khi hai lớp chênh dưới', adv: true,
+        tip: 'Nếu điểm của hai lớp gốc cao nhất chênh nhau ít hơn mức này thì cũng lưu ảnh vào al_pool. Nên đặt 10–20%.' },
       { key: 'tau', kind: 'pct', name: 'Ngưỡng tin cậy (model cũ)', model: true, adv: true, legacy: true,
         tip: 'Chỉ dùng khi không có model YOLO (chế độ phân loại cũ).' },
       { key: 'delta', kind: 'pct', name: 'Chênh lệch top-2 (model cũ)', model: true, adv: true, legacy: true,
@@ -101,6 +111,25 @@ export function mount(root) {
 
   const row = (it) => h('div', { class: 'set-row' }, h('div', { class: 'set-name' }, it.name, Tip(it.tip)), control(it));
 
+  /** What model is running: for the person tuning the training. */
+  function modelCard() {
+    const m = meta.model;
+    if (!m || !m.file) return null;
+    const pc = (v) => (v == null ? '--' : `${(v * 100).toFixed(1)}%`);
+    const when = m.mtime ? new Date(m.mtime * 1000).toLocaleDateString('vi-VN') : '--';
+    const line = (k, v) => h('div', { class: 'set-row' }, h('div', { class: 'set-name' }, k), h('span', { class: 'mono' }, v));
+    return h('section', { class: 'set-card' },
+      h('header', {}, h('h3', {}, 'Model AI đang chạy'), h('p', {}, m.source || '')),
+      line('File', `${m.file}${m.size_mb ? ` · ${m.size_mb} MB` : ''} · ${when}`),
+      line('Lớp (7)', (m.classes || []).join(', ') || '--'),
+      line('mAP50 / mAP50-95', `${pc(m.map50)} / ${pc(m.map50_95)}`),
+      line('Precision / Recall', `${pc(m.precision)} / ${pc(m.recall)}`),
+      line('Ảnh val', m.val_images ?? '--'),
+      line('Ngưỡng mặc định', `nhìn thấy ${pc(m.conf)} · chắc chắn ${pc(m.tau)} · tìm vật ${pc(m.conf_low)}`),
+      line('Tốc độ suy luận', m.calls ? `${m.ms_avg} ms/ảnh (gần nhất ${m.ms_last} ms, ${m.calls} lần)` : 'chưa chạy lần nào'),
+      meta.pool ? line('Ảnh đã lưu để huấn luyện', `${meta.pool.uncertain} không chắc · ${meta.pool.empty} khay trống`) : null);
+  }
+
   function render() {
     const open = [...body.querySelectorAll('details.set-adv')].map((d) => d.open);
     const theme = h('select', {}, [['', 'Theo hệ thống'], ['light', 'Sáng'], ['dark', 'Tối']].map(([v, t]) =>
@@ -122,7 +151,7 @@ export function mount(root) {
         adv.length ? h('details', { class: 'set-adv' }, h('summary', {}, 'Nâng cao'), adv.map(row)) : null);
     });
     cards.forEach((c, i) => { const d = c.querySelector('details'); if (d && open[i]) d.open = true; });
-    body.replaceChildren(h('h2', {}, 'Cài đặt'), ...cards,
+    body.replaceChildren(h('h2', {}, 'Cài đặt'), modelCard(), ...cards,
       h('section', { class: 'set-card' }, h('header', {}, h('h3', {}, 'Giao diện & bảo mật')),
         h('div', { class: 'set-row' }, h('div', { class: 'set-name' }, 'Chủ đề'), theme),
         h('div', { class: 'set-row' }, h('div', { class: 'set-name' }, 'API key',
@@ -134,7 +163,10 @@ export function mount(root) {
 
   api.get('/settings').then(async (s) => {
     meta = s._meta || {};
-    meta.build = (await api.get('/info').catch(() => ({}))).build;
+    const info = await api.get('/info').catch(() => ({}));
+    meta.build = info.build;
+    meta.model = info.detector;
+    meta.pool = info.pool;
     cfg = s;
     saved = JSON.stringify(values());
     render();

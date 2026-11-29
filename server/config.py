@@ -28,6 +28,15 @@ DEFAULTS = {
     "det_conf_low": None,
     "det_tau": None,
     "presence_min_diff": 8,
+    # anti false-detection on the tray background (detect mode)
+    "det_min_area_frac": 0.004,   # a box smaller than this share of the frame is noise
+    "det_max_area_frac": 0.80,    # a box covering almost the whole frame is the tray itself
+    "det_bg_conf": 0.60,          # below this confidence a box must also differ from the empty-tray photo
+    # active-learning pool: uncertain frames are saved for the next training round
+    "al_pool": True,
+    "al_pool_margin": 0.15,       # also save when the top-2 raw classes are closer than this
+    # VND per kg for each bin; only bins with a scale (default: glass in bin 2) get a weight and a price.
+    "price_per_kg": {"paper": 0, "glass": 2000, "other": 0, "plastic": 0},
 }
 
 

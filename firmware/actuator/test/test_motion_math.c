@@ -83,6 +83,28 @@ int main(void) {
     assert(tn_hyst_update(&h, 0, 40, 60, 3) == 1);                      /* invalid sample ignored */
     tn_hyst_update(&h, 80, 40, 60, 3); tn_hyst_update(&h, 80, 40, 60, 3);
     assert(tn_hyst_update(&h, 80, 40, 60, 3) == 0);
+    /* ultrasonic reduction: blind zone counts as "very near", outliers and missing echoes are dropped */
+    { int a[5] = {19, 18, 15, 100, 120};   assert(tn_us_reduce(a, 5) == TN_US_NEAR_CM10); }      /* 3 of 5 in the blind zone */
+    { int a[5] = {40, 41, 300, 39, 42};    assert(tn_us_reduce(a, 5) == 41); }
+    { int a[5] = {0, 0, 0, 40, 41};        assert(tn_us_reduce(a, 5) == 0); }                   /* too few valid echoes */
+    { int a[5] = {0, 0, 50, 50, 52};       assert(tn_us_reduce(a, 5) == 50); }
+    { int a[5] = {19, 19, 100, 0, 0};      assert(tn_us_reduce(a, 5) == 0); }                   /* 2 blind is not a majority */
+    { int a[3] = {19, 19, 50};             assert(tn_us_reduce(a, 3) == TN_US_NEAR_CM10); }
+    { int a[3] = {45, 0, 47};              assert(tn_us_reduce(a, 3) == 47); }
+    assert(tn_us_reduce(v, 0) == 0);
+
+    /* one threshold, no dead band: <= 3.0 cm is full, 3.1 cm is not; only consecutive samples flip it */
+    tn_level_t lv = {0, 0};
+    assert(tn_level_update(&lv, 30, 30, 3) == 0 && tn_level_update(&lv, 30, 30, 3) == 0);
+    assert(tn_level_update(&lv, 28, 30, 3) == 1);                       /* third consecutive "full" sample */
+    assert(tn_level_update(&lv, 31, 30, 3) == 1 && tn_level_update(&lv, 20, 30, 3) == 1);   /* a stray 3.1 does not release... */
+    assert(tn_level_update(&lv, 31, 30, 3) == 1 && tn_level_update(&lv, 0, 30, 3) == 1);     /* ...a missing echo is ignored (keeps the count)... */
+    assert(tn_level_update(&lv, 60, 30, 3) == 1);                       /* ...2nd consecutive "not full" */
+    assert(tn_level_update(&lv, 90, 30, 3) == 0);                       /* 3rd consecutive above 3.0 cm: not full any more */
+    assert(tn_level_update(&lv, 20, 30, 3) == 0 && tn_level_update(&lv, 90, 30, 3) == 0);   /* a single "full" sample is noise */
+    tn_level_t l1 = {0, 0};
+    assert(tn_level_update(&l1, 30, 30, 1) == 1 && tn_level_update(&l1, 31, 30, 1) == 0);   /* need 1: exact threshold, no band */
+    assert(tn_level_update(&l1, TN_US_NEAR_CM10, 30, 1) == 1);          /* touching the sensor = full */
     puts("motion_math: all host tests passed");
     return 0;
 }

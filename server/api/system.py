@@ -16,12 +16,11 @@ router = APIRouter(tags=["system"])
 async def health(request: Request):
     c = tn(request)
     return {"ok": True, "time": time.time(),
-            "model": {"available": c.detector.available or c.classifier.available, "mode": "detect" if c.detector.available else "classify",
-                      "error": c.detector.error or c.classifier.error},
+            "model": c.model_info(),
             "reference": c.ref.ready}
 
 
-BUILD = "2026-11-20 · kết quả sớm + stream"
+BUILD = "2026-11-21 · cân + khởi động nhanh"
 
 
 @router.get("/info")
@@ -31,7 +30,8 @@ async def info(request: Request):
     tau, delta = k.thresholds(c.cfg.get("tau"), c.cfg.get("delta"))
     return {"build": BUILD, "labels": labels.BINS, "imgsz": k.imgsz, "temperature": k.temperature,
             "tau": tau, "delta": delta, "metrics": k.metrics,
-            "mode": "detect" if c.detector.available else "classify", "det_metrics": c.detector.metrics}
+            "mode": "detect" if c.detector.available else "classify", "det_metrics": c.detector.metrics,
+            "detector": c.detector.info(), "pool": c.pool.counts()}
 
 
 @router.get("/events")
@@ -43,7 +43,7 @@ async def events(request: Request, once: bool = False):
     async def gen():
         try:
             yield sse_format({"type": "hello", "data": {
-                "devices": c.registry.snapshot(), "state": c.orch.state, "auto": c.orch.auto}})
+                "devices": c.registry.snapshot(), "state": c.orch.state, "auto": c.orch.auto, "model": c.model_info()}})
             if once:
                 return
             while True:

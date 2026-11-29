@@ -1,0 +1,16 @@
+# Detection dataset (active learning, round 2) from the team's Kaggle run.
+# No "path:" key on purpose: Ultralytics then resolves train/val relative to this file's folder,
+# so the dataset works wherever the repo is cloned.
+#   yolo detect train data=data/detect/data.yaml model=yolo_detect_new/weights/best.pt epochs=30 imgsz=640
+# File prefixes in train/images: m_ = labelled by a person (Roboflow), p2_ = pseudo-label from the round-1 model.
+train: train/images
+val: val/images
+
+names:
+  0: Battery
+  1: Bio
+  2: Glass
+  3: Mask
+  4: Metal
+  5: Paper
+  6: Plastic

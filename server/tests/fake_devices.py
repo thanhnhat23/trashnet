@@ -25,6 +25,14 @@ class FakeState:
                       "trim_ms": [0, 0, 0, 0]}
         self.calls: list[str] = []
         self.full = [False, False, False, False]
+        self.item_g: float | None = 120.0   # what the fake scale reports for a bin-2 item (None: could not weigh)
+        self.item_job = ""
+        self.scale_ok = True
+        self.calib_saved = True       # False: a freshly erased board (server should restore its backup)
+        self.calib_ver = 1
+        self.scale_saved = True
+        self.scale_rev = 1
+        self.scale = {"offset": 100, "factor": 430.0, "cal": False}
 
     def frame(self) -> np.ndarray:
         rng = np.random.default_rng(3)
@@ -85,7 +93,12 @@ def actuator_app(st: FakeState, job_seconds: float = 0.4) -> FastAPI:
         return {"role": "actuator", "id": "fake-act", "state": "moving" if busy else "idle",
                 "job_id": st.job_id, "job_done": bool(st.job_id) and not busy, "position": 1,
                 "step": "idle", "full": list(st.full), "bin1_full": st.full[0], "needs_home": False,
-                "fill_cm": [3.0 if f else 12.0 for f in st.full], "dist_full_cm": 12.0, "dist_lid_cm": 78.0}
+                "fill_cm": [None, None, 3.0 if st.full[2] else 12.0, None],   # only the lid bin has the distance sensor
+                "dist_full_cm": 3.0 if st.full[2] else 12.0, "dist_lid_cm": 78.0,
+                "weight_g": 0.0 if st.scale_ok else None, "scale_ok": st.scale_ok, "scale_stable": True,
+                "scale_cal": True, "scale_raw": 0, "calib_ver": st.calib_ver, "calib_saved": st.calib_saved,
+                "scale_saved": st.scale_saved, "scale_rev": st.scale_rev, "scale_bin": 2, "lid_bin": 3,
+                "last_item_g": st.item_g if st.item_job else None, "last_item_job": st.item_job}
 
     @app.post("/action")
     async def action(request: Request):
@@ -94,8 +107,22 @@ def actuator_app(st: FakeState, job_seconds: float = 0.4) -> FastAPI:
             return Response('{"error":"busy"}', status_code=409, media_type="application/json")
         st.job_id = f"job{len(st.actions) + 1}"
         st.actions.append(body)
+        st.item_job = st.job_id if body.get("bin") == 2 else ""   # only the scale bin weighs
         st.busy_until = time.time() + (st.job_seconds or job_seconds)
         return Response(f'{{"job_id":"{st.job_id}"}}', status_code=202, media_type="application/json")
+
+    @app.post("/scale/tare")
+    def scale_tare():
+        st.calls.append("/scale/tare")
+        return {"ok": True}
+
+    @app.post("/scale/cal")
+    async def scale_cal(request: Request):
+        st.calls.append("/scale/cal")
+        body = await request.json()
+        if not 10 <= int(body.get("grams", 0)) <= 5000:
+            return Response('{"error":"no_signal"}', status_code=400, media_type="application/json")
+        return {"ok": True}
 
     @app.get("/calib")
     def calib_get():
@@ -104,7 +131,18 @@ def actuator_app(st: FakeState, job_seconds: float = 0.4) -> FastAPI:
     @app.post("/calib")
     async def calib_set(request: Request):
         st.calib.update(await request.json())
+        st.calib_saved, st.calib_ver = True, st.calib_ver + 1
         return st.calib
+
+    @app.get("/scale")
+    def scale_get():
+        return {**st.scale, "rev": st.scale_rev, "saved": st.scale_saved}
+
+    @app.post("/scale/set")
+    async def scale_set(request: Request):
+        st.scale.update(await request.json())
+        st.scale_saved, st.scale_rev = True, st.scale_rev + 1
+        return {"ok": True}
 
     def job(path: str, body: dict):
         if time.time() < st.busy_until:

@@ -31,6 +31,7 @@ int tn_read_body(httpd_req_t *req, char *buf, size_t cap);
 /* Common JSON members (role,id,fw,ip,rssi,uptime,heap) without braces. */
 int tn_status_common(char *buf, size_t n);
 esp_err_t tn_ota_handler(httpd_req_t *req);
+void tn_prov_register_routes(httpd_handle_t server);
 
 esp_err_t tn_nvs_get_str(const char *key, char *out, size_t cap);
 esp_err_t tn_nvs_set_str(const char *key, const char *val);

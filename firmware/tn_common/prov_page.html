@@ -1,0 +1,42 @@
+<!doctype html><html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>TrashNet WiFi</title>
+<style>
+:root{color-scheme:light dark;--b:#d0d5dd;--a:#2f7d5b}
+*{box-sizing:border-box}body{font:16px system-ui,sans-serif;margin:0;padding:16px;max-width:480px;margin-inline:auto}
+h1{font-size:1.25rem;margin:0 0 4px}p{margin:4px 0 12px;opacity:.7;font-size:.9rem}
+.row{display:flex;gap:8px;align-items:center}.row>*{flex:1}.row button{flex:none}
+#list{border:1px solid var(--b);border-radius:10px;overflow:hidden;margin:8px 0}
+#list button{display:flex;justify-content:space-between;width:100%;padding:12px;border:0;border-bottom:1px solid var(--b);background:none;color:inherit;font:inherit;text-align:left;cursor:pointer}
+#list button:last-child{border-bottom:0}#list button.on{background:color-mix(in srgb,var(--a) 18%,transparent);font-weight:600}
+#list small{opacity:.6}
+input{width:100%;padding:12px;border:1px solid var(--b);border-radius:10px;font:inherit;margin:4px 0;background:none;color:inherit}
+button.go{width:100%;padding:14px;border:0;border-radius:10px;background:var(--a);color:#fff;font:inherit;font-weight:600;margin-top:8px}
+button.sc{padding:8px 12px;border:1px solid var(--b);border-radius:8px;background:none;color:inherit;font:inherit}
+button:disabled{opacity:.5}#msg{margin-top:12px;font-size:.95rem}.err{color:#c0392b}details{margin-top:12px}summary{cursor:pointer;opacity:.7}
+</style></head><body>
+<h1 id="t">Kết nối WiFi</h1><p>Chọn mạng WiFi 2,4 GHz mà thiết bị sẽ dùng.</p>
+<div class="row"><b>Mạng xung quanh</b><button class="sc" id="rs">Quét lại</button></div>
+<div id="list"><button disabled>Đang quét…</button></div>
+<input id="ss" placeholder="Tên WiFi (hoặc chọn ở trên)" autocapitalize="none" autocomplete="off">
+<input id="pw" type="password" placeholder="Mật khẩu (để trống nếu WiFi mở)" autocomplete="off">
+<details><summary>Nâng cao</summary>
+<input id="sv" placeholder="IP máy chạy server, ví dụ http://192.168.1.10:8000 (không bắt buộc)" autocapitalize="none">
+<input id="ky" placeholder="Khóa điều khiển (không bắt buộc)" autocapitalize="none"></details>
+<button class="go" id="go">Lưu và kết nối</button><div id="msg"></div>
+<script>
+const $=i=>document.getElementById(i);
+async function scan(){const l=$('list');l.innerHTML='<button disabled>Đang quét…</button>';$('rs').disabled=true;
+try{const r=await (await fetch('/scan')).json();l.innerHTML='';
+if(!r.length)l.innerHTML='<button disabled>Không thấy mạng nào, hãy nhập tên tay</button>';
+r.forEach(n=>{const b=document.createElement('button');b.innerHTML='<span></span><small>'+(n.lock?'🔒 ':'')+n.rssi+' dBm</small>';b.firstChild.textContent=n.ssid;
+b.onclick=()=>{$('ss').value=n.ssid;[...l.children].forEach(x=>x.classList.remove('on'));b.classList.add('on');$('pw').focus()};l.append(b)})}
+catch(e){l.innerHTML='<button disabled>Quét lỗi, hãy nhập tên tay</button>'}$('rs').disabled=false}
+$('rs').onclick=scan;
+$('go').onclick=async()=>{const m=$('msg');m.className='';
+if(!$('ss').value){m.className='err';m.textContent='Hãy chọn hoặc nhập tên WiFi.';return}
+$('go').disabled=true;m.textContent='Đang lưu…';
+try{const r=await fetch('/wifi',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({ssid:$('ss').value,pass:$('pw').value,server:$('sv').value,key:$('ky').value})});
+if(!r.ok)throw 0;m.textContent='Đã lưu. Thiết bị đang khởi động lại và vào WiFi "'+$('ss').value+'". Bạn có thể đóng trang này.'}
+catch(e){m.className='err';m.textContent='Lưu lỗi, thử lại.';$('go').disabled=false}};
+scan();
+</script></body></html>

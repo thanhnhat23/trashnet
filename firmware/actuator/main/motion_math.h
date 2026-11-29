@@ -47,3 +47,17 @@ int tn_median_int(const int *v, int n);
 typedef struct { int state; int streak; } tn_hyst_t;
 /* state=1 when dist_cm <= on_cm for `need` consecutive samples; releases above off_cm. Returns state. */
 int tn_hyst_update(tn_hyst_t *h, int dist_cm10, int on_cm10, int off_cm10, int need);
+
+/* HC-SR04 blind zone: an echo from closer than this is unreliable (raw readings 1..19 in 0.1 cm). */
+#define TN_US_BLIND_CM10 20
+/* What "something touching the sensor" reports: just inside the blind zone, so it is always below any usable threshold. */
+#define TN_US_NEAR_CM10 19
+/* One distance (0.1 cm) out of raw samples (0 = no echo, 1..19 = blind zone, >= 20 valid).
+   A majority of blind samples means the object is nearer than 2 cm: report TN_US_NEAR_CM10 rather than dropping them, so a bin
+   filled right up to the sensor still reads "full" and a hand on the sensor still reads "hand".
+   Otherwise the median of the valid samples when more than half of all samples are valid, else 0 (no usable echo). n <= 15. */
+int tn_us_reduce(const int *samples, int n);
+/* Level with ONE threshold and no dead band: 1 while dist <= on_cm10, 0 above it. It changes only after `need` consecutive
+   samples on the other side, so a single noisy echo cannot flip it. dist <= 0 (no echo) is ignored. Returns the level. */
+typedef tn_hyst_t tn_level_t;
+int tn_level_update(tn_level_t *h, int dist_cm10, int on_cm10, int need);

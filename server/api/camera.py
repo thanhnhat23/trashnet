@@ -50,6 +50,15 @@ async def snapshot(request: Request):
     return Response(data, media_type="image/jpeg", headers={"Cache-Control": "no-store"})
 
 
+@router.post("/empty", dependencies=[Depends(require_key)])
+async def empty_tray(request: Request):
+    """Photo of the empty tray: reference for the change cue + a background sample for the next training round."""
+    try:
+        return await tn(request).orch.capture_empty()
+    except DeviceError as exc:
+        raise HTTPException(502, str(exc))
+
+
 @router.post("/flash", dependencies=[Depends(require_key)])
 async def flash(request: Request, body: FlashRequest):
     try:

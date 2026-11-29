@@ -62,7 +62,7 @@ class ServerBackend implements Backend {
   @override
   Future<void> setAuto(bool on) => _call('POST', '/sort/auto', {'enabled': on});
   @override
-  Future<Map<String, dynamic>> setReference() => _call('POST', '/camera/reference');
+  Future<Map<String, dynamic>> setReference() => _call('POST', '/camera/empty');
   @override
   Future<void> flash(bool on) => _call('POST', '/camera/flash', {'on': on});
   @override

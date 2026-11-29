@@ -46,12 +46,18 @@ class Registry:
         self.cfg = cfg
         self.bus = bus
         self.devices: dict[str, Device] = {}
+        self.down: set[str] = set()
+
+    def mark_down(self, role: str) -> None:
+        """A probe failed: show the role as offline even if a manual URL is stored."""
+        self.down.add(role)
 
     def update(self, role: str, url: str, info: Optional[dict] = None, source: str = "") -> None:
         role = normalize_role(role)
         url = normalize_url(url)
         if not role or not url:
             return
+        self.down.discard(role)
         old = self.devices.get(role)
         dev = Device(role, url, (info or {}).get("id", ""), source, time.time(), dict(info or {}))
         self.devices[role] = dev
@@ -79,6 +85,8 @@ class Registry:
         return f"http://{host}:{port}/stream"
 
     def online(self, role: str) -> bool:
+        if role in self.down:
+            return False
         dev = self.devices.get(role)
         if self.cfg.device_url(role):
             return True if dev is None else time.time() - dev.last_seen < OFFLINE_AFTER or dev.source == "manual"
@@ -113,6 +121,9 @@ class _UdpProtocol(asyncio.DatagramProtocol):
     def datagram_received(self, data: bytes, addr) -> None:
         parts = data.decode("utf-8", "ignore").strip().split(":", 2)
         if len(parts) == 3 and parts[0] == "TRASHNET":
+            host = parts[2].strip().split("://", 1)[-1].split("/", 1)[0].split(":", 1)[0]
+            if addr and addr[0] not in ("127.0.0.1", host):
+                return
             self.on_msg(parts[1], parts[2])
 
 

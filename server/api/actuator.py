@@ -2,7 +2,7 @@
 from fastapi import APIRouter, Depends, HTTPException, Request
 
 from api.deps import require_key, tn
-from domain.schemas import Control
+from domain.schemas import Control, ScaleCal
 from services.device_clients import DeviceError
 
 router = APIRouter(prefix="/actuator", tags=["actuator"])
@@ -28,6 +28,23 @@ async def calib_get(request: Request):
 async def calib_set(request: Request, values: dict):
     try:
         return await tn(request).act.calib_set(values)
+    except DeviceError as exc:
+        raise HTTPException(502, str(exc))
+
+
+@router.get("/backup")
+async def backup_get(request: Request):
+    """What is in server/var/device_config.json (calibration + scale data copied from the board)."""
+    c = tn(request)
+    data = c.backup.get("actuator")
+    return {"path": str(c.backup.path), "updated": data.get("updated"), "has_calib": "calib" in data, "has_scale": "scale" in data}
+
+
+@router.post("/backup/restore", dependencies=[Depends(require_key)])
+async def backup_restore(request: Request):
+    """Push the saved calibration and scale data back to the board."""
+    try:
+        return await tn(request).orch.restore_now()
     except DeviceError as exc:
         raise HTTPException(502, str(exc))
 
@@ -59,3 +76,32 @@ async def control(request: Request, c: Control):
     if isinstance(body, dict) and body.get("error"):
         raise HTTPException(400, str(body["error"]))
     return body
+
+
+_SCALE_ERRORS = {
+    "busy": "Actuator đang chạy, đợi xong rồi thử lại",
+    "unstable": "Số cân chưa ổn định, đợi 1–2 giây rồi thử lại",
+    "no_signal": "Không đọc được tín hiệu cân: kiểm tra dây HX711 và khối lượng mẫu (10–5000 g)",
+}
+
+
+async def _scale(request: Request, action: str, body: dict | None = None):
+    try:
+        code, data = await tn(request).act.scale(action, body)
+    except DeviceError as exc:
+        raise HTTPException(502, str(exc))
+    if code >= 400 or data.get("error"):
+        raise HTTPException(409 if code == 409 else 400, _SCALE_ERRORS.get(data.get("error", ""), f"actuator {code}"))
+    return {"ok": True}
+
+
+@router.post("/scale/tare", dependencies=[Depends(require_key)])
+async def scale_tare(request: Request):
+    """Zero the scale (the scale bin must be empty)."""
+    return await _scale(request, "tare")
+
+
+@router.post("/scale/cal", dependencies=[Depends(require_key)])
+async def scale_cal(request: Request, c: ScaleCal):
+    """Calibrate with a known mass on the scale (after taring)."""
+    return await _scale(request, "cal", {"grams": c.grams})

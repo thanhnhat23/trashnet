@@ -39,10 +39,21 @@ const dispatchText = {
   'bin_full': 'Ngăn đầy, chưa hất', 'error': 'Lỗi actuator',
 };
 const stepText = {
-  'rotate': 'quay mâm', 'lid_open': 'mở nắp', 'dump': 'hất rác', 'lid_close': 'đóng nắp', 'measure': 'đo ngăn',
+  'rotate': 'quay mâm', 'lid_open': 'mở nắp', 'dump': 'hất rác', 'lid_close': 'đóng nắp', 'weigh': 'cân', 'measure': 'đo ngăn',
   'return': 'về ngăn 1', 'jog': 'nhích mâm', 'servo': 'chỉnh servo',
 };
 String stepLabel(String? s) => stepText[s] ?? (s ?? '');
+
+String fmtGrams(num? g) => g == null ? '--' : (g >= 1000 ? '${(g / 1000).toStringAsFixed(2).replaceAll('.', ',')} kg' : '${g.round()} g');
+String fmtVnd(num? v) {
+  final s = (v ?? 0).round().toString();
+  final out = StringBuffer();
+  for (var i = 0; i < s.length; i++) {
+    if (i > 0 && (s.length - i) % 3 == 0) out.write('.');
+    out.write(s[i]);
+  }
+  return '$out đ';
+}
 
 /// Titled bordered block, the same grouping as the web "panel".
 class Panel extends StatelessWidget {
@@ -130,6 +141,26 @@ class ResultCard extends StatelessWidget {
             )),
             SizedBox(width: 44, child: Text(pct(x.v), textAlign: TextAlign.right, style: TextStyle(fontSize: tnFsSm, fontFamily: 'monospace'))),
           ]),
+        ),
+      if (r!['item'] != null)
+        Padding(
+          padding: const EdgeInsets.only(top: 8),
+          child: Wrap(spacing: 6, runSpacing: 4, crossAxisAlignment: WrapCrossAlignment.center, children: [
+            Text('${r!['item']} ${pct(((r!['item_conf'] ?? 0) as num).toDouble())}', style: const TextStyle(fontWeight: FontWeight.w600)),
+            Text('· lớp model nhìn thấy', style: TextStyle(fontSize: tnFsSm, color: p.muted)),
+            for (final e in (Map<String, dynamic>.from(r!['raw_scores'] ?? {}).entries.toList()
+              ..sort((a, c) => (c.value as num).compareTo(a.value as num))).skip(1))
+              Chip(label: Text('${e.key} ${pct((e.value as num).toDouble())}', style: TextStyle(fontSize: tnFsSm, color: p.muted)),
+                  visualDensity: VisualDensity.compact, padding: EdgeInsets.zero),
+          ]),
+        ),
+      if (r!['weighed'] == true)
+        Padding(
+          padding: const EdgeInsets.only(top: 8),
+          child: r!['weight_g'] == null
+              ? Text('Không cân được vật này', style: TextStyle(fontSize: tnFsSm, color: p.muted))
+              : Text('${fmtGrams(r!['weight_g'] as num)}${(r!['price_vnd'] ?? 0) > 0 ? ' · ≈ ${fmtVnd(r!['price_vnd'] as num)}' : ''}',
+                  style: const TextStyle(fontWeight: FontWeight.w600)),
         ),
       if (disp != null) ...[Divider(color: p.line, height: 20), disp],
     ]);

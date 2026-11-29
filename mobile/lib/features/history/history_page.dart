@@ -90,6 +90,7 @@ class _HistoryPageState extends State<HistoryPage> {
                 padding: const EdgeInsets.all(8),
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                   Text('${bin.nameVi} · ${((r['confidence'] as num) * 100).round()}%', style: TextStyle(color: bin.color, fontWeight: FontWeight.w600, fontSize: 13)),
+                  if (r['item'] != null) Text('${r['item']} ${(((r['item_conf'] ?? 0) as num) * 100).round()}%', style: TextStyle(color: p.muted, fontSize: 11)),
                   Text('${ts.day}/${ts.month} ${ts.hour.toString().padLeft(2, '0')}:${ts.minute.toString().padLeft(2, '0')}${r['uncertain'] == true ? ' · không chắc' : ''}',
                       style: TextStyle(color: p.muted, fontSize: 11)),
                   const SizedBox(height: 4),

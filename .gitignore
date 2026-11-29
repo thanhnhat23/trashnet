@@ -64,6 +64,10 @@ sdkconfig.old
 _legacy/
 server/var/
 server/models/*.pt
+# the detector (current + previous version) is stored in git on purpose; yolo_detect_new/weights/last.pt is not
+!server/models/trashnet-det.pt
+!server/models/trashnet-det-v1.pt
+yolo_detect_new/weights/last.pt
 server/models/*.tflite
 ml/data/
 ml/runs/
@@ -86,3 +90,10 @@ firmware/*/managed_components/
 **/.venv/
 venv/
 **/venv/
+
+# Datasets: images and labels live on Kaggle/Roboflow, only each data.yaml is tracked.
+# data/pbl4_split and data/dataset-resized were committed earlier: ignoring does not untrack them,
+# that needs "git rm -r --cached data" (see README, "Dataset").
+/data/**
+!/data/**/
+!/data/**/data.yaml

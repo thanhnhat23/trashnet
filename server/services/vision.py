@@ -113,6 +113,18 @@ def find_object(frame: np.ndarray, ref: TrayReference, min_area_frac: float = 0.
     return Box(x, y, w, h, float(frac))
 
 
+def region_change(frame: np.ndarray, ref: TrayReference, x1: int, y1: int, x2: int, y2: int) -> float:
+    """Mean grey-level change inside a box compared with the empty tray, after removing the global brightness shift.
+    ~0-3 = same as the empty tray (a false detection on the background); a real item usually gives 8+."""
+    if not ref.ready or x2 <= x1 or y2 <= y1:
+        return 99.0
+    gray = to_gray(frame).astype(np.float32)
+    ref_gray = ref.gray if ref.gray.shape == gray.shape else cv2.resize(ref.gray, (gray.shape[1], gray.shape[0]))
+    signed = gray - ref_gray
+    signed -= np.median(signed)
+    return float(np.mean(np.abs(signed[y1:y2, x1:x2])))
+
+
 def crop_box(frame: np.ndarray, box: Optional[Box], pad: float = 0.1) -> np.ndarray:
     """Crop the box with relative padding; whole frame when box is None."""
     if box is None:

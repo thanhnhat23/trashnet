@@ -25,7 +25,7 @@ def test_ui_flow(env):
             raise AssertionError(f"UI did not render: {errors}")
 
         env.devices.state.object = False
-        page.get_by_text("Đặt khay trống").click()
+        page.get_by_text("Chụp khay trống").click()
         page.wait_for_selector(".toast")
         env.devices.state.object, env.devices.state.color = True, BLUE
         page.get_by_text("Chụp & phân loại").click()

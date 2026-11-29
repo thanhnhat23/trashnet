@@ -27,6 +27,8 @@ const _groups = <(String, List<(String, String, num)>)>[
     ('lid_rest', 'Góc nắp đóng', 1),
     ('lid_open', 'Góc nắp mở', 1),
     ('lid_settle_ms', 'Chờ nắp mở (ms)', 50),
+    ('lid_hold_ms', 'Giữ nắp mở tối thiểu (ms)', 100),
+    ('lid_quiet_ms', 'Nghỉ sau mỗi lần sắp xếp trước khi tay mở nắp (ms)', 100),
   ]),
   ('Cảm biến', [
     ('full_cm', 'CB1: ngưỡng đầy (cm)', 0.5),
@@ -106,6 +108,7 @@ class _DevicesPageState extends State<DevicesPage> {
           final step = (a?['step'] != null && a!['step'] != 'idle') ? ' (${stepLabel('${a['step']}')})' : '';
           final line = a?['online'] == true
               ? '${a!['state']}$step · ngăn ${a['position']} · CB1 ${a['dist_full_cm'] ?? '--'} cm · CB2 ${a['dist_lid_cm'] ?? '--'} cm'
+                  '${a['scale_ok'] == true ? ' · cân ${fmtGrams(a['weight_g'] as num?)}' : ''}'
                   '${full != null ? ' · đầy: ${[for (var i = 0; i < full.length; i++) '${i + 1}${full[i] == true ? '✕' : '✓'}'].join(' ')}' : ''}'
               : 'Actuator offline';
           final warn = a?['tray_lost'] == true

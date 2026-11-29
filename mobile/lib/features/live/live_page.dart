@@ -13,7 +13,7 @@ class LivePage extends StatefulWidget {
 }
 
 class _LivePageState extends State<LivePage> {
-  bool flashOn = false, busy = false;
+  bool flashOn = false, busy = false, lidOpen = false;
   String tab = 'auto';
   int running = 0;
   DateTime runStart = DateTime.now();
@@ -93,7 +93,7 @@ class _LivePageState extends State<LivePage> {
                 onPressed: busy ? null : () => _run(() async {
                   final res = await b.sortCapture();
                   if (res['error'] == 'no_reference') {
-                    if (mounted) toast(context, 'Hãy bấm "Đặt khay trống" khi khay chưa có rác.');
+                    if (mounted) toast(context, 'Hãy bấm "Chụp khay trống" khi khay chưa có rác.');
                   } else if (res['error'] == 'bin_full') {
                     if (mounted) toast(context, 'Ngăn đầy: hãy đổ rác trước');
                   } else if (res['error'] != null && mounted) {
@@ -119,9 +119,9 @@ class _LivePageState extends State<LivePage> {
                 child: OutlinedButton(
                   onPressed: busy ? null : () => _run(() async {
                     final res = await b.setReference();
-                    if (mounted) toast(context, res['ok'] == true ? 'Đã lưu ảnh khay trống' : '${res['error']}');
+                    if (mounted) toast(context, res['ok'] == true ? 'Đã lưu ảnh khay trống' : res['error'] == 'tray_not_empty' ? 'Khay chưa trống: lấy rác ra rồi chụp lại.' : '${res['error']}');
                   }),
-                  child: const Text('Đặt khay trống'),
+                  child: const Text('Chụp khay trống'),
                 ),
               ),
             ]),
@@ -141,6 +141,15 @@ class _LivePageState extends State<LivePage> {
                     }),
                 ]),
               ),
+              const SizedBox(height: 16),
+              Row(children: [
+                Expanded(child: _actBtn(lidOpen ? 'Đóng nắp' : 'Mở nắp', (running != 0 || !idle) ? null : () => _run(() async {
+                  await b.control({'action': lidOpen ? 'lid_close' : 'lid_open'});
+                  if (mounted) setState(() => lidOpen = !lidOpen);
+                }))),
+                const SizedBox(width: 16),
+                Expanded(child: _actBtn('Hất rác', (running != 0 || !idle) ? null : () => _run(() async { await b.control({'action': 'dump'}); }))),
+              ]),
               const SizedBox(height: 12),
               Center(child: Text(
                 (a?['state'] != null && a?['state'] != 'idle') ? 'Đang ${(a?['step'] != null && a?['step'] != 'idle') ? stepLabel('${a?['step']}') : 'chạy'}…' : 'Chạm vào loại rác để chạy cả kịch bản',
@@ -149,6 +158,15 @@ class _LivePageState extends State<LivePage> {
             ],
           ]);
         },
+      );
+
+  Widget _actBtn(String text, VoidCallback? onTap) => SizedBox(
+        height: 52,
+        child: OutlinedButton(
+          onPressed: onTap,
+          style: OutlinedButton.styleFrom(shape: const StadiumBorder()),
+          child: Text(text, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
+        ),
       );
 
   Widget _alert(Widget child) => Container(

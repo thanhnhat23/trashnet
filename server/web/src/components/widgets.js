@@ -11,7 +11,7 @@ export function BinBadge(label) {
 }
 
 export const STEP_TEXT = {
-  rotate: 'quay mâm', lid_open: 'mở nắp', dump: 'hất rác', lid_close: 'đóng nắp', measure: 'đo ngăn', return: 'về ngăn 1',
+  rotate: 'quay mâm', lid_open: 'mở nắp', dump: 'hất rác', lid_close: 'đóng nắp', weigh: 'cân', measure: 'đo ngăn', return: 'về ngăn 1',
   jog: 'nhích mâm', servo: 'chỉnh servo',
 };
 
@@ -58,7 +58,37 @@ export function ResultCard(r, sort) {
         h('span', { class: 'score-name' }, h('b', {}, x.bin), x.name_vi),
         h('span', { class: 'score-bar' }, h('i', { style: { width: `${Math.max(0, Math.min(1, x.v)) * 100}%`, background: x.color } })),
         h('span', { class: 'score-val mono' }, pct(x.v))))) : null,
+    rawLines(r),
+    r.timing ? h('div', { class: 'muted small0', title: 'Thời gian model xử lý một ảnh / cả lần phân loại' },
+      `AI ${Math.round(r.timing.detect_ms)} ms/ảnh · cả lần ${(r.timing.total_ms / 1000).toFixed(1)} s`) : null,
+    weightLine(r),
     dispatchLine(r, sort));
+}
+
+const pctText = (v) => (v > 0 && v < 0.01 ? '<1%' : `${Math.round(v * 100)}%`);
+
+/** What the model itself saw (its 7 raw classes, English names) next to what the system decided: for tuning the training. */
+function rawLines(r) {
+  const raw = Object.entries(r.raw_scores || {}).sort((a, b) => b[1] - a[1]);
+  if (!r.item && !raw.length) return null;
+  return h('div', { class: 'raw', title: 'Điểm của từng lớp gốc của model YOLO (7 lớp), dùng để điều chỉnh việc huấn luyện' },
+    r.item ? h('div', { class: 'raw-item' }, h('b', {}, `${r.item} ${pctText(r.item_conf || 0)}`), h('span', { class: 'muted' }, ' · lớp model nhìn thấy')) : null,
+    raw.length > 1 ? h('div', { class: 'raw-chips' }, raw.map(([k, v]) => h('span', { class: `chip ${k === r.item ? 'win' : ''}` }, `${k} ${pctText(v)}`))) : null);
+}
+
+/** Format grams: 42 g, 1,25 kg. */
+export function fmtGrams(g) {
+  if (g == null) return '--';
+  return g >= 1000 ? `${(g / 1000).toFixed(2).replace('.', ',')} kg` : `${Math.round(g)} g`;
+}
+export const fmtVnd = (v) => `${Math.round(v || 0).toLocaleString('vi-VN')} đ`;
+
+/** Weight and price of the item (only the bin with the load cell reports them). */
+function weightLine(r) {
+  if (!r.weighed) return null;
+  if (r.weight_g == null) return h('div', { class: 'weight muted' }, 'Không cân được vật này');
+  return h('div', { class: 'weight' }, h('b', {}, fmtGrams(r.weight_g)),
+    r.price_vnd ? h('span', {}, ` · ≈ ${fmtVnd(r.price_vnd)}`) : null);
 }
 
 /** Segmented control: [{value,label}], selected value gets filled. */
@@ -103,7 +133,10 @@ export function HistoryItem(rec, onDelete) {
     rec.thumb ? h('img', { src: rec.thumb, loading: 'lazy', alt: rec.label }) : h('img', { alt: '' }),
     h('figcaption', {},
       h('div', { style: { color: b.color, fontWeight: 600 } }, `${b.name_vi || rec.label} · ${Math.round(rec.confidence * 100)}%`),
+      rec.item ? h('div', { class: 'muted', style: { fontSize: 'var(--fs-xs)' } }, `${rec.item} ${Math.round((rec.item_conf || 0) * 100)}%`) : null,
       h('div', { class: 'muted', style: { fontSize: 'var(--fs-xs)' } }, when, rec.uncertain ? ' · không chắc' : ''),
+      rec.weight_g != null ? h('div', { style: { fontSize: 'var(--fs-xs)' } }, fmtGrams(rec.weight_g),
+        rec.price_vnd ? ` · ${fmtVnd(rec.price_vnd)}` : '') : null,
       h('button', { onClick: () => onDelete(rec.id), style: { marginTop: '4px' } }, 'Xóa')));
 }
 

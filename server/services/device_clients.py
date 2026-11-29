@@ -75,6 +75,18 @@ class ActuatorClient(_Base):
         r = await self.request("POST", "/action", json_body={"bin": bin_no, "label": label, "name": name})
         return r.status_code, r.json()
 
+    async def scale(self, action: str, body: Optional[dict] = None) -> tuple[int, dict]:
+        """POST /scale/tare or /scale/cal; the firmware answers 409 busy/unstable or 400 no_signal."""
+        r = await self.request("POST", f"/scale/{action}", json_body=body or {})
+        return r.status_code, (r.json() if r.content else {})
+
+    async def scale_get(self) -> dict:
+        return (await self.request("GET", "/scale")).json()
+
+    async def scale_set(self, values: dict) -> tuple[int, dict]:
+        r = await self.request("POST", "/scale/set", json_body=values)
+        return r.status_code, (r.json() if r.content else {})
+
     async def calib_get(self) -> dict:
         return (await self.request("GET", "/calib")).json()
 

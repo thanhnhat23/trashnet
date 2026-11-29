@@ -6,6 +6,7 @@ const state = {
   actuator: null,
   result: null,
   connected: false,
+  model: null,   // {state: loading|ready|error, elapsed, error, timings}
 };
 const listeners = new Set();
 

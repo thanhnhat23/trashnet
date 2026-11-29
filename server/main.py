@@ -23,12 +23,13 @@ class NoCacheStatic(StaticFiles):
 WEB_DIR = Path(__file__).resolve().parent / "web"
 
 
-def create_app(container: Optional[Container] = None, network: bool = True) -> FastAPI:
+def create_app(container: Optional[Container] = None, network: bool = True,
+               background_models: Optional[bool] = None) -> FastAPI:
     c = container or Container()
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
-        await c.start(network=network)
+        await c.start(network=network, background_models=background_models)
         yield
         await c.stop()
 

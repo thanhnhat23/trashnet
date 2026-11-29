@@ -43,5 +43,9 @@ class Control(BaseModel):
     us: int = 1500
 
 
+class ScaleCal(BaseModel):
+    grams: int = Field(ge=10, le=5000)
+
+
 class FlashRequest(BaseModel):
     on: bool

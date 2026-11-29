@@ -4,6 +4,7 @@
 #include "esp_log.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include "panel.h"
 
 static void print_menu(void) {
     printf("\n");
@@ -45,6 +46,7 @@ static void print_menu(void) {
     printf("TIEN ICH:\n");
     printf("  Phim a          : BAT/TAT tu dong mo nap bang HC-SR04\n");
     printf("  Phim d          : BAT/TAT in log lien tuc 2 cam bien HC-SR04\n");
+    printf("  Phim w          : Test man hinh LCD 16x2 + LED xanh/do (G13/G12)\n");
     printf("  Phim s          : In trang thai hien tai (Status / Sensors)\n");
     printf("  Phim m hoac ?   : Hien thi lai Menu tro giup nay\n");
     printf("=================================================================\n\n");
@@ -66,7 +68,12 @@ static void console_task(void *arg) {
             int bin = c - '0';
             printf("\n>>> [KEY %d] Kich hoat chu trinh Ngan %d\n", bin, bin);
             int rc = act_submit_sort(bin, id);
-            if (rc != 0) printf("    [CANH BAO] He thong dang ban (job: %s)\n", id);
+            if (rc == -3) {
+                printf("    [CANH BAO] Mam chua duoc dat Home (vi tri chua xac dinh do vua xoa trang Flash)!\n");
+                printf("    ===> Hay can chinh mam ve Ngan 1 roi BAM PHIM 0 de dat Home truoc khi chay chu trinh.\n");
+            } else if (rc != 0) {
+                printf("    [CANH BAO] He thong dang ban chay tac vu khac (job: %s)\n", id);
+            }
         } else if (c == 't' || c == 'T') {
             printf("\n>>> [KEY t] Test chu trinh hat rac (Mo -> Doi -> Dong)\n");
             int rc = act_submit_dump(id);
@@ -87,16 +94,20 @@ static void console_task(void *arg) {
             if (rc != 0) printf("    [CANH BAO] He thong dang ban\n");
         } else if (c == 'y' || c == 'Y') {
             printf("\n>>> [KEY y] Quay toi Ngan 2 (+90 do)\n");
-            act_submit_rotate(2, id);
+            int rc = act_submit_rotate(2, id);
+            if (rc == -3) printf("    [CANH BAO] Mam chua dat Home! Hay bam phim 0 de dat Home truoc.\n");
         } else if (c == 'h' || c == 'H') {
             printf("\n>>> [KEY h] Quay toi Ngan 3 (-90 do)\n");
-            act_submit_rotate(3, id);
+            int rc = act_submit_rotate(3, id);
+            if (rc == -3) printf("    [CANH BAO] Mam chua dat Home! Hay bam phim 0 de dat Home truoc.\n");
         } else if (c == 'g' || c == 'G') {
             printf("\n>>> [KEY g] Quay toi Ngan 4 (180 do)\n");
-            act_submit_rotate(4, id);
+            int rc = act_submit_rotate(4, id);
+            if (rc == -3) printf("    [CANH BAO] Mam chua dat Home! Hay bam phim 0 de dat Home truoc.\n");
         } else if (c == 'b' || c == 'B') {
             printf("\n>>> [KEY b] Quay VE Ngan 1\n");
-            act_submit_rotate(1, id);
+            int rc = act_submit_rotate(1, id);
+            if (rc == -3) printf("    [CANH BAO] Mam chua dat Home! Hay bam phim 0 de dat Home truoc.\n");
         } else if (c == 'u' || c == 'U') {
             printf("\n>>> [KEY u] Nhich tho -90 do (-%d ms)\n", cal.tray.t90_rev_ms);
             act_submit_jog(-1, cal.tray.t90_rev_ms, id);
@@ -115,9 +126,12 @@ static void console_task(void *arg) {
             printf("\n>>> [KEY s] TRANG THAI ACTUATOR:\n");
             printf("    Vi tri: Ngan %d | Buoc: %s | Trang thai: %d | Mat vi tri: %s\n", snap.position, snap.step, snap.state, snap.tray_lost ? "CO (can Home)" : "khong");
             printf("    Lan quay cuoi: %d -> %d (%d do, %d ms)\n", snap.last_from, snap.last_to, snap.last_deg, snap.last_ms);
-            printf("    CB1 Bao day (G19/G23): %.1f cm (%s) | CB2 Mo nap (G21/G22): %.1f cm (%s)\n",
-                   snap.dist_full_cm10 / 10.0f, snap.bin1_full ? "DAY!" : "Chua day",
+            printf("    CB1 Bao day (G19/G35, duoi nap ngan %d): %.1f cm (%s) | CB2 Mo nap (G21/G34): %.1f cm (%s)\n", cal.lid_bin,
+                   snap.dist_full_cm10 / 10.0f, snap.full[cal.lid_bin] ? "DAY!" : "Chua day",
                    snap.dist_lid_cm10 / 10.0f, snap.lid_detected ? "PHAT HIEN" : "Trong");
+            if (snap.scale_ok) printf("    Can HX711 (G32/G33): %.1f g | raw %d | %s | %s\n", snap.weight_g10 / 10.0f, snap.scale_raw,
+                                      snap.scale_stable ? "on dinh" : "dang dao dong", snap.scale_cal ? "da hieu chuan" : "CHUA hieu chuan");
+            else printf("    Can HX711 (G32/G33): khong doc duoc (kiem tra day DT/SCK/VCC)\n");
         } else if (c == 'd' || c == 'D') {
             g_log_sr04 = !g_log_sr04;
             printf("\n>>> [KEY d] In log HC-SR04: %s\n", g_log_sr04 ? "BAT (DANG IN)" : "TAM DUNG (OFF)");
@@ -198,6 +212,9 @@ static void console_task(void *arg) {
             cal.dump_rev_ms += 50;
             act_calib_set(&cal);
             printf("\n>>> [KEY '] TANG thoi gian dong hat: %d ms (Da luu NVS)\n", cal.dump_rev_ms);
+        } else if (c == 'w' || c == 'W') {
+            printf("\n>>> [KEY w] Test LCD 16x2 + LED xanh/do (~4 s)\n");
+            panel_test();
         } else if (c == 'm' || c == 'M' || c == '?') {
             print_menu();
         }

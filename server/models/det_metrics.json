@@ -1,0 +1,16 @@
+{
+  "model": "trashnet-det.pt",
+  "source": "active learning round 2 (Kaggle, train_round2, resumed from round 1, 30 epochs)",
+  "trained_at": "2026-11-24",
+  "classes": ["Battery", "Bio", "Glass", "Mask", "Metal", "Paper", "Plastic"],
+  "map50": 0.97918,
+  "map50_95": 0.88419,
+  "precision": 0.96636,
+  "recall": 0.97912,
+  "val_images": 178,
+  "imgsz": 640,
+  "conf": 0.3,
+  "conf_low": 0.08,
+  "tau": 0.45,
+  "note": "conf/conf_low/tau are the defaults, not tuned for this model yet: run ml/eval_detect7.py on real tray photos to tune them."
+}

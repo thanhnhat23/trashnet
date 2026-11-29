@@ -1,4 +1,4 @@
-# ESP32 device HTTP contract (v1)
+﻿# ESP32 device HTTP contract (v1)
 
 Used by both the PC server (`server/`) and the Flutter app (`mobile/`).
 All responses are JSON unless noted. Auth: if the device has a key stored
@@ -42,6 +42,10 @@ Hold BOOT 5 s to erase WiFi credentials and return to provisioning.
 | `POST /calib/neutral` `{us}` | Set tray neutral pulse (µs) while tuning |
 | `POST /servo` `{dump:1}` / `{lid:"open\|close"}` / `{angle:n}` / `{lid_angle:n}` | Manual servo tests; job: 202 `{job_id}` or 409 busy |
 | `POST /rotate` `{bin:1..4}` | Move tray only |
+| `POST /scale/tare` | Zero the scale (bin 2 empty, reading stable). `200 {ok}` / `409 {error:"busy"\|"unstable"}` / `400 {error:"no_signal"}` |
+| `GET /scale` | `{offset,factor,cal,rev,saved}`: scale data for the server backup |
+| `POST /scale/set` `{offset,factor,cal}` | Restore scale data (server backup after a flash erase) |
+| `POST /scale/cal` `{grams:10..5000}` | Calibrate with a known mass on the scale (after tare). Same errors as tare |
 
 `GET /status`:
 
@@ -49,7 +53,10 @@ Hold BOOT 5 s to erase WiFi credentials and return to provisioning.
 {"role":"actuator","id":"..","fw":"..","state":"idle|moving|dumping|lid|error",
  "job_id":"a1b2","job_done":true,"step":"home","position":1,"cycles_since_home":3,
  "dist_full_cm":12.3,"dist_lid_cm":40.1,"bin1_full":false,"lid_detected":false,
- "needs_home":false,"tray_lost":false,"fill_cm":[12.3,9.0,0,0],"full":[false,false,false,false],
+ "needs_home":false,"tray_lost":false,"fill_cm":[null,null,12.3,null],"full":[false,false,false,false],
+ "weight_g":42.5,"scale_ok":true,"scale_stable":true,"scale_cal":true,"scale_raw":123456,
+ "calib_saved":true,"scale_saved":true,"scale_rev":3,
+ "last_item_g":42.0,"last_item_job":"a1b2","scale_bin":2,"lid_bin":3,
  "vbus_mv":0,"rssi":-55,"uptime":123,"heap":123456,"calib_ver":1}
 ```
 
@@ -59,9 +66,24 @@ Hold BOOT 5 s to erase WiFi credentials and return to provisioning.
 {"neutral_us":1500,"delta_us":250,"t90_fwd_ms":950,"t90_rev_ms":1010,
  "t180_fwd_ms":1850,"t180_rev_ms":1955,"ramp_ms":0,"brake_ms":0,"brake_us":0,"bin4_dir":1,
  "trim_ms":[0,0,0,0],"dump_rest":4,"dump_target":87,"dump_fwd_ms":600,
- "dump_hold_ms":1500,"dump_rev_ms":600,"lid_rest":0,"lid_open":10,
- "lid_settle_ms":400,"full_cm":3.0,"lid_cm":3.0,"lid_auto":true}
+ "dump_hold_ms":1500,"dump_rev_ms":600,"lid_rest":10,"lid_open":0,
+ "lid_settle_ms":400,"lid_hold_ms":2500,"lid_quiet_ms":800,"full_cm":3.0,"lid_cm":3.0,"lid_auto":true,
+ "lid_bin":3,"scale_bin":2,"scale_full_g":4000,"scale_min_item_g":2}
 ```
+
+### Which sensor belongs to which bin
+
+| Bin | Sensor | Full when |
+|---|---|---|
+| 1 Giấy, 4 Nhựa | none | never reported full |
+| 2 Thủy tinh | HX711 load cell | weight >= `scale_full_g` (release 100 g below) |
+| 3 Rác khác (`lid_bin`) | CB1 (G19/G35) under the lid + CB2 (G21/G34) beside it | CB1 distance <= `full_cm` (3.0 cm); a blind-zone reading (< 2 cm) counts as full |
+
+* `full[]` therefore has at most two `true` entries (bin 3 by distance, bin 2 by weight); `bin1_full` is kept for old clients and is always the flag of bin 1.
+* `fill_cm[]` holds the CB1 distance only at the `lid_bin` index; the other entries are `null`. `dist_full_cm` / `dist_lid_cm` are `null` when there is no echo (nothing in range, or not measured yet).
+* CB1 always looks into bin 3, wherever the tray is. Rule: `<= full_cm` full, `> full_cm` not full, no hysteresis; the state flips after 3 consecutive readings (1 after a dump into bin 3).
+* CB2 (hand over the lid) runs its own ~0.3 s loop; the lid stays open `lid_hold_ms` and the sensor is ignored for `lid_quiet_ms` after any job.
+* Server: an item for a full bin is refused with `error:"bin_full"` and kept on the tray; in Auto the server waits until that bin is no longer full, then sorts it. SSE `bin_full` `{bin,full,dist_cm,weight_g}` is sent whenever a bin turns full or empty.
 
 ## OTA
 
@@ -75,11 +97,18 @@ and the way back is always the reverse of the way out; the cable is never wound.
 
 | Bin | Job |
 |---|---|
-| 1 | `lid_open` -> settle -> `dump` -> `lid_close` -> `measure` |
-| 2 / 3 / 4 | `rotate` out -> settle -> `dump` -> `measure` -> `rotate` back (opposite direction). The lid is **not** used. |
+| 1 | `dump` -> `measure` (no turn, no lid, no scale) |
+| 2 (scale bin) | `rotate` +90 -> settle -> `dump` -> wait 600 ms -> `weigh` -> `measure` -> `rotate` back (opposite direction) |
+| 3 (lid bin) | `rotate` -90 -> `lid_open` -> settle -> `dump` -> `lid_close` -> `measure` -> `rotate` back |
+| 4 | `rotate` 180 -> settle -> `dump` -> `measure` -> `rotate` back |
+
+The lid bin (`lid_bin`, default 3) and the scale bin (`scale_bin`, default 2) are calibration values. Weight = stable reading after the dump minus the stable
+reading before the job (`last_item_g`, matched to the job by `last_item_job`; `null` = could not be weighed, never a guess).
+HX711 wiring: VCC -> 3V3, GND -> GND, DT -> GPIO32, SCK -> GPIO33. `weight_g` is `null` when `scale_ok` is false. A bin also counts as full
+when `weight_g >= scale_full_g` (release at 200 g below).
 
 `step` in `/status` shows the current phase. Every motion (sort, rotate, jog, servo tests, auto lid) is a job in one queue, so `/status` always answers and jobs never overlap.
-CB1 `full[n]` = distance <= `full_cm` (default 3 cm); CB2 opens the lid (bin 1 only, tray at bin 1) when distance <= `lid_cm` (default 3 cm).
+CB1 `full[n]` = distance <= `full_cm` (default 3 cm); CB2 sits on the fixed lid of the lid bin and opens it (tray position does not matter) when distance <= `lid_cm` (default 3 cm).
 `needs_home` turns true after 20 sorts (open-loop drift). `tray_lost` turns true when power dropped during a move: sort/rotate answer `409 {"error":"needs_home"}` until
 the tray is jogged to bin 1 and `POST /home/set` is called.
 

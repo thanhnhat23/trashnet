@@ -179,6 +179,7 @@ static httpd_handle_t start_server(int port, int ctrl, bool stream) {
         {.uri = "/ota", .method = HTTP_POST, .handler = tn_ota_handler},
     };
     for (int i = 0; i < 5; i++) httpd_register_uri_handler(h, &u[i]);
+    tn_prov_register_routes(h);
     return h;
 }
 
