@@ -5,6 +5,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../api/backend.dart';
 import '../api/server_backend.dart';
+import '../api/server_discovery.dart';
 import '../standalone/standalone_backend.dart';
 
 enum Mode { server, standalone }
@@ -31,6 +32,35 @@ class AppState extends ChangeNotifier {
     apiKey = _prefs.getString('api_key') ?? '';
     theme = _prefs.getString('theme') ?? '';
     await connect();
+    unawaited(autoFindServer());
+  }
+
+  bool searching = false;
+  DateTime _lastSearch = DateTime(2000);
+
+  /// Same Wi-Fi = works: on first launch, or when the saved server stopped answering (new DHCP IP),
+  /// look for the PC server on the LAN and switch to it. A user who picked standalone is left alone.
+  Future<String?> autoFindServer({bool force = false}) async {
+    if (searching) return null;
+    if (!force) {
+      if (_prefs.getString('mode') == Mode.standalone.name) return null;
+      if (DateTime.now().difference(_lastSearch) < const Duration(seconds: 20)) return null;
+      if (mode == Mode.server && serverUrl.isNotEmpty && await ServerDiscovery.isServer(serverUrl)) return null;
+    }
+    searching = true;
+    _lastSearch = DateTime.now();
+    notifyListeners();
+    String? url;
+    try {
+      url = await ServerDiscovery.find();
+      if (url != null && (mode != Mode.server || url != serverUrl)) {
+        await saveConnection(newMode: Mode.server, url: url, key: apiKey);
+      }
+    } finally {
+      searching = false;
+      notifyListeners();
+    }
+    return url;
   }
 
   Future<void> connect() async {
@@ -62,6 +92,7 @@ class AppState extends ChangeNotifier {
         actuator = d;
       case 'offline':
         connected = false;
+        if (mode == Mode.server) unawaited(autoFindServer());
     }
     notifyListeners();
   }

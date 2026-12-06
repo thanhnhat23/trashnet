@@ -82,7 +82,7 @@ class _HistoryPageState extends State<HistoryPage> {
           final ts = DateTime.fromMillisecondsSinceEpoch(((r['ts'] as num) * 1000).round());
           final thumb = b.thumbUrl(r['thumb'] as String?);
           return Container(
-            decoration: BoxDecoration(border: Border.all(color: p.line), borderRadius: BorderRadius.circular(8)),
+            decoration: tnCard(context),
             clipBehavior: Clip.antiAlias,
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               AspectRatio(aspectRatio: 4 / 3, child: thumb == null ? Container(color: p.surface) : Image.network(thumb, headers: b.headers, fit: BoxFit.cover)),

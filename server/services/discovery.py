@@ -65,6 +65,20 @@ class Registry:
             log.info("device %s -> %s (%s)", role, url, source)
         self.bus.publish("device", self.describe(role))
 
+    def touch(self, role: str) -> None:
+        """The device just answered an HTTP request: count it as seen (as a heartbeat would).
+        Without this a board that is polled every second but whose heartbeat / beacon is lost
+        (or the simulator, which sends none) drops to offline every OFFLINE_AFTER seconds."""
+        dev = self.devices.get(role)
+        if dev is None and role not in self.down:
+            return
+        was_online = self.online(role)
+        self.down.discard(role)
+        if dev is not None:
+            dev.last_seen = time.time()
+        if not was_online:
+            self.bus.publish("device", self.describe(role))
+
     def url(self, role: str) -> str:
         """Manual URL from settings wins over discovered URL."""
         manual = normalize_url(self.cfg.device_url(role))

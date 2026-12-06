@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../../core/api/mjpeg.dart';
@@ -17,6 +19,32 @@ class _LivePageState extends State<LivePage> {
   String tab = 'auto';
   int running = 0;
   DateTime runStart = DateTime.now();
+  Timer? _runWatch;
+
+  /// Releases the manual-control lock. Checked on a timer (not only on rebuild), so the buttons
+  /// never stay locked when no new actuator event arrives, the board goes offline, or a job hangs.
+  void _startRun(int bin) {
+    setState(() { running = bin; runStart = DateTime.now(); });
+    _runWatch?.cancel();
+    _runWatch = Timer.periodic(const Duration(milliseconds: 500), (_) {
+      final a = appState.actuator;
+      final ms = DateTime.now().difference(runStart).inMilliseconds;
+      final done = (ms > 1500 && (a?['state'] == 'idle' || a?['online'] == false || a?['state'] == null)) || ms > 60000;
+      if (done) _stopRun();
+    });
+  }
+
+  void _stopRun() {
+    _runWatch?.cancel();
+    _runWatch = null;
+    if (mounted && running != 0) setState(() => running = 0);
+  }
+
+  @override
+  void dispose() {
+    _runWatch?.cancel();
+    super.dispose();
+  }
 
   Future<void> _run(Future<void> Function() fn) async {
     setState(() => busy = true);
@@ -41,7 +69,7 @@ class _LivePageState extends State<LivePage> {
           final stage = AspectRatio(
             aspectRatio: 4 / 3,
             child: ClipRRect(
-              borderRadius: BorderRadius.circular(8),
+              borderRadius: BorderRadius.circular(tnCardRadius),
               child: Container(
                 color: Colors.black,
                 child: LayoutBuilder(builder: (_, c) => Stack(children: [
@@ -55,10 +83,9 @@ class _LivePageState extends State<LivePage> {
           final pos = (a?['position'] as num?)?.toInt();
           final step = appState.sort['step'] as String?;
           final lost = a?['tray_lost'] == true;
-          if (running != 0 && a?['state'] == 'idle' && DateTime.now().difference(runStart).inMilliseconds > 1500) running = 0;
           return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             if (down.isNotEmpty)
-              _alert(Row(children: [
+              Notice('bad', child: Row(children: [
                 Expanded(child: StatusDot('bad', '${down.join(', ')} chưa kết nối')),
                 FilledButton(
                   onPressed: busy ? null : () => _run(() async {
@@ -68,10 +95,10 @@ class _LivePageState extends State<LivePage> {
                   child: const Text('Kết nối lại'),
                 ),
               ])),
-            if (fullBins.isNotEmpty) _alert(StatusDot('bad', 'Ngăn đầy: ${fullBins.join(', ')}. Hãy đổ rác trước khi phân loại tiếp.')),
-            if (lost) _alert(const StatusDot('warn', 'Mất vị trí mâm: chỉnh về ngăn 1 rồi bấm "Đặt làm Home" ở tab Thiết bị.')),
+            if (fullBins.isNotEmpty) Notice('bad', child: StatusDot('bad', 'Ngăn đầy: ${fullBins.join(', ')}. Hãy đổ rác trước khi phân loại tiếp.')),
+            if (lost) const Notice('warn', child: StatusDot('warn', 'Mất vị trí mâm: chỉnh về ngăn 1 rồi bấm "Đặt làm Home" ở tab Thiết bị.')),
             stage,
-            const SizedBox(height: 8),
+            const SizedBox(height: 10),
             SizedBox(
               width: double.infinity,
               child: SegmentedButton<String>(
@@ -81,15 +108,17 @@ class _LivePageState extends State<LivePage> {
                 onSelectionChanged: (v) => setState(() => tab = v.first),
               ),
             ),
+            const SizedBox(height: 10),
             if (tab == 'auto') ...[
-            Panel(children: [ResultCard(r, step: step)]),
-            const SizedBox(height: 4),
-            StatusDot(idle ? 'ok' : 'warn', idle ? 'Sẵn sàng' : 'Đang xử lý: ${step != null ? stepLabel(step) : appState.sort['state']}'),
-            const SizedBox(height: 8),
+            Notice(idle ? 'ok' : 'warn',
+                child: StatusDot(idle ? 'ok' : 'warn', idle ? 'Sẵn sàng' : 'Đang xử lý: ${step != null ? stepLabel(step) : appState.sort['state']}')),
+            Panel(title: 'Kết quả', children: [ResultCard(r, step: step)]),
             SizedBox(
               width: double.infinity,
-              height: 52,
-              child: FilledButton(
+              height: 56,
+              child: FilledButton.icon(
+                icon: const Icon(Icons.camera_alt_outlined),
+                label: const Text('Chụp & phân loại', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
                 onPressed: busy ? null : () => _run(() async {
                   final res = await b.sortCapture();
                   if (res['error'] == 'no_reference') {
@@ -101,11 +130,10 @@ class _LivePageState extends State<LivePage> {
                   }
                   appState.setResult(res);
                 }),
-                child: const Text('Chụp & phân loại', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
               ),
             ),
-            const SizedBox(height: 8),
-            Panel(children: [
+            const SizedBox(height: 10),
+            Panel(title: 'Tuỳ chọn', children: [
               SwitchListTile(
                 contentPadding: EdgeInsets.zero, dense: true, title: const Text('Tự động phân loại'), value: auto,
                 onChanged: (v) => _run(() => b.setAuto(v)),
@@ -132,11 +160,12 @@ class _LivePageState extends State<LivePage> {
                   for (final bn in tnBins)
                     BinDot(bn, active: running == bn.bin, onTap: () async {
                       if (running != 0 || !idle) { toast(context, 'Đang chạy, chờ xong rồi bấm tiếp'); return; }
-                      setState(() { running = bn.bin; runStart = DateTime.now(); });
+                      _startRun(bn.bin);
                       try {
                         await b.control({'action': 'bin', 'bin': bn.bin});
                       } catch (e) {
-                        if (mounted) { setState(() => running = 0); toast(context, '$e'); }
+                        _stopRun();
+                        if (context.mounted) toast(context, '$e');
                       }
                     }),
                 ]),
@@ -167,14 +196,6 @@ class _LivePageState extends State<LivePage> {
           style: OutlinedButton.styleFrom(shape: const StadiumBorder()),
           child: Text(text, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
         ),
-      );
-
-  Widget _alert(Widget child) => Container(
-        width: double.infinity,
-        margin: const EdgeInsets.only(bottom: 8),
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-        decoration: BoxDecoration(border: Border.all(color: paletteOf(context).bad), borderRadius: BorderRadius.circular(8)),
-        child: child,
       );
 
   Widget _bbox(Map<String, dynamic> r, double w, double h) {

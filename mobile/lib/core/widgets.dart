@@ -7,15 +7,67 @@ import 'labels.dart';
 import 'theme/app_theme.dart';
 import 'theme/tokens.dart';
 
+/// App logo: white recycling arrows on a green disc.
+class RecycleLogo extends StatelessWidget {
+  const RecycleLogo({super.key, this.size = 32});
+  final double size;
+  @override
+  Widget build(BuildContext context) => Container(
+        width: size, height: size,
+        decoration: BoxDecoration(color: brandOf(context), borderRadius: BorderRadius.circular(size * 0.3)),
+        alignment: Alignment.center,
+        child: Icon(Icons.recycling, size: size * 0.66, color: Colors.white),
+      );
+}
+
+/// Connection state: soft green (online) or soft red (offline) pill with a dot and a short name.
+class StatusPill extends StatelessWidget {
+  const StatusPill(this.online, this.text, {super.key});
+  final bool online;
+  final String text;
+  @override
+  Widget build(BuildContext context) {
+    final p = paletteOf(context);
+    final c = online ? p.ok : p.bad;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+      decoration: BoxDecoration(color: c.withOpacity(0.10), borderRadius: BorderRadius.circular(20)),
+      child: Row(mainAxisSize: MainAxisSize.min, children: [
+        Container(width: 7, height: 7, decoration: BoxDecoration(color: c, shape: BoxShape.circle)),
+        const SizedBox(width: 6),
+        Text(text, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: c)),
+      ]),
+    );
+  }
+}
+
 class SectionTitle extends StatelessWidget {
   const SectionTitle(this.text, {super.key});
   final String text;
   @override
   Widget build(BuildContext context) => Padding(
-        padding: EdgeInsets.only(top: tnSpace[4], bottom: tnSpace[1]),
-        child: Text(text.toUpperCase(),
-            style: TextStyle(fontSize: tnFsSm, fontWeight: FontWeight.w600, letterSpacing: 1, color: paletteOf(context).muted)),
+        padding: EdgeInsets.only(top: tnSpace[4], bottom: tnSpace[2], left: 2),
+        child: Text(text, style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: paletteOf(context).text, letterSpacing: -0.2)),
       );
+}
+
+/// Coloured notice box (bad / warn / ok): tinted background so it is seen at a glance.
+class Notice extends StatelessWidget {
+  const Notice(this.kind, {super.key, required this.child});
+  final String kind;
+  final Widget child;
+  @override
+  Widget build(BuildContext context) {
+    final p = paletteOf(context);
+    final c = {'ok': p.ok, 'bad': p.bad, 'warn': p.warn}[kind] ?? p.muted;
+    return Container(
+      width: double.infinity,
+      margin: const EdgeInsets.only(bottom: 8),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      decoration: BoxDecoration(color: c.withOpacity(0.08), borderRadius: BorderRadius.circular(12)),
+      child: child,
+    );
+  }
 }
 
 class StatusDot extends StatelessWidget {
@@ -27,9 +79,9 @@ class StatusDot extends StatelessWidget {
     final p = paletteOf(context);
     final c = {'ok': p.ok, 'bad': p.bad, 'warn': p.warn}[kind] ?? p.muted;
     return Row(mainAxisSize: MainAxisSize.min, children: [
-      Container(width: 8, height: 8, decoration: BoxDecoration(color: c, shape: BoxShape.circle)),
-      const SizedBox(width: 6),
-      Text(text, style: TextStyle(fontSize: tnFsSm, color: p.muted)),
+      Container(width: 10, height: 10, decoration: BoxDecoration(color: c, shape: BoxShape.circle)),
+      const SizedBox(width: 8),
+      Flexible(child: Text(text, style: TextStyle(fontSize: tnFsMd - 1, color: p.text, fontWeight: FontWeight.w500))),
     ]);
   }
 }
@@ -55,6 +107,12 @@ String fmtVnd(num? v) {
   return '$out đ';
 }
 
+/// Flat white rounded card with a hairline border (no shadow).
+BoxDecoration tnCard(BuildContext context) {
+  final p = paletteOf(context);
+  return BoxDecoration(color: p.surface, border: Border.all(color: p.line), borderRadius: BorderRadius.circular(tnCardRadius));
+}
+
 /// Titled bordered block, the same grouping as the web "panel".
 class Panel extends StatelessWidget {
   const Panel({super.key, this.title, required this.children});
@@ -63,19 +121,25 @@ class Panel extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = paletteOf(context);
-    return Container(
-      width: double.infinity,
-      margin: EdgeInsets.only(bottom: tnSpace[2]),
-      padding: EdgeInsets.symmetric(horizontal: tnSpace[3], vertical: tnSpace[2]),
-      decoration: BoxDecoration(color: p.surface, border: Border.all(color: p.line), borderRadius: BorderRadius.circular(tnRadius)),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        if (title != null)
-          Padding(
-            padding: EdgeInsets.only(bottom: tnSpace[1]),
-            child: Text(title!.toUpperCase(), style: TextStyle(fontSize: tnFsXs, fontWeight: FontWeight.w600, letterSpacing: 1, color: p.muted)),
-          ),
-        ...children,
-      ]),
+    // Material (not a coloured Container) so switches / list tiles inside still show their ink.
+    return Padding(
+      padding: EdgeInsets.only(bottom: tnSpace[2]),
+      child: Material(
+        color: p.surface,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(tnCardRadius), side: BorderSide(color: p.line)),
+        child: Container(
+          width: double.infinity,
+          padding: EdgeInsets.all(tnSpace[3] + 2),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            if (title != null)
+              Padding(
+                padding: EdgeInsets.only(bottom: tnSpace[2]),
+                child: Text(title!, style: TextStyle(fontSize: tnFsSm, fontWeight: FontWeight.w600, color: p.muted)),
+              ),
+            ...children,
+          ]),
+        ),
+      ),
     );
   }
 }
@@ -201,7 +265,7 @@ class BarRow extends StatelessWidget {
         Expanded(
             child: ClipRRect(
                 borderRadius: BorderRadius.circular(4),
-                child: LinearProgressIndicator(value: max == 0 ? 0 : value / max, minHeight: 8, backgroundColor: p.line, color: color ?? p.text))),
+                child: LinearProgressIndicator(value: max == 0 ? 0 : value / max, minHeight: 10, backgroundColor: p.line, color: color ?? brandOf(context)))),
         SizedBox(width: 48, child: Text('$value', textAlign: TextAlign.right, style: const TextStyle(fontFamily: 'monospace'))),
       ]),
     );
@@ -234,11 +298,11 @@ class StatTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = paletteOf(context);
     return Container(
-      padding: EdgeInsets.all(tnSpace[2] + 4),
-      decoration: BoxDecoration(color: p.surface, border: Border.all(color: p.line), borderRadius: BorderRadius.circular(tnRadius)),
+      padding: EdgeInsets.all(tnSpace[3]),
+      decoration: tnCard(context),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text(label, style: TextStyle(fontSize: tnFsSm, color: p.muted)),
-        Text(value, style: const TextStyle(fontSize: tnFsXl, fontWeight: FontWeight.w600)),
+        Text(label, style: TextStyle(fontSize: tnFsSm, color: p.muted, fontWeight: FontWeight.w500)),
+        Text(value, style: TextStyle(fontSize: tnFsXl, fontWeight: FontWeight.w700, color: brandOf(context))),
         if (hint != null) Text(hint!, style: TextStyle(fontSize: tnFsSm, color: p.muted)),
       ]),
     );
@@ -357,7 +421,7 @@ class Columns extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = paletteOf(context);
-    return SizedBox(height: 170, width: double.infinity, child: CustomPaint(painter: _ColumnsPainter(items, p.text, p.line, p.muted)));
+    return SizedBox(height: 170, width: double.infinity, child: CustomPaint(painter: _ColumnsPainter(items, brandOf(context), p.line, p.muted)));
   }
 }
 
@@ -377,8 +441,8 @@ class BinDot extends StatelessWidget {
             alignment: Alignment.center,
             decoration: BoxDecoration(
               shape: BoxShape.circle,
-              border: Border.all(color: bin.color, width: 3),
-              color: active ? bin.color : Colors.transparent,
+              border: Border.all(color: bin.color, width: 2),
+              color: active ? bin.color : bin.color.withOpacity(0.07),
             ),
             child: Text('${bin.bin}', style: TextStyle(fontSize: 32, fontWeight: FontWeight.w600, color: active ? Colors.white : bin.color)),
           ),

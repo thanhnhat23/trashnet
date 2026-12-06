@@ -108,13 +108,24 @@ class _SettingsPageState extends State<SettingsPage> {
           TextField(controller: keyCtl, obscureText: true, decoration: const InputDecoration(hintText: 'API key của server')),
         ],
         const SizedBox(height: 8),
-        FilledButton(
-          onPressed: () => guarded(context, () async {
-            await appState.saveConnection(newMode: mode, url: urlCtl.text, key: keyCtl.text);
-            if (mounted) toast(context, 'Đã kết nối lại');
-          }),
-          child: const Text('Lưu kết nối'),
-        ),
+        Wrap(spacing: 8, runSpacing: 8, children: [
+          FilledButton(
+            onPressed: () => guarded(context, () async {
+              await appState.saveConnection(newMode: mode, url: urlCtl.text, key: keyCtl.text);
+              if (mounted) toast(context, 'Đã kết nối lại');
+            }),
+            child: const Text('Lưu kết nối'),
+          ),
+          OutlinedButton(
+            onPressed: appState.searching ? null : () => guarded(context, () async {
+              final url = await appState.autoFindServer(force: true);
+              if (!mounted) return;
+              if (url != null) setState(() { mode = Mode.server; urlCtl.text = url; });
+              toast(context, url != null ? 'Đã tìm thấy server: $url' : 'Không thấy server trong mạng Wi-Fi này');
+            }),
+            child: Text(appState.searching ? 'Đang tìm…' : 'Tự tìm server'),
+          ),
+        ]),
         if (cfg != null) ...[
           const SectionTitle('Cài đặt'),
           for (final sec in sections) _section(sec),

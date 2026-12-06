@@ -134,13 +134,7 @@ class _DevicesPageState extends State<DevicesPage> {
               ),
             ]),
             if (warn != null)
-              Container(
-                width: double.infinity,
-                margin: const EdgeInsets.only(bottom: 8),
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(border: Border.all(color: p.bad), borderRadius: BorderRadius.circular(8)),
-                child: Text(warn, style: const TextStyle(fontSize: 13)),
-              ),
+              Notice('bad', child: StatusDot('bad', warn)),
             const SectionTitle('Thử nhanh'),
             Panel(title: 'Quay mâm tới', children: [
               _btns([for (final n in [1, 2, 3, 4]) OutlinedButton(onPressed: () => _act({'action': 'rotate', 'bin': n}, 'Quay tới ngăn $n'), child: Text('Ngăn $n'))]),

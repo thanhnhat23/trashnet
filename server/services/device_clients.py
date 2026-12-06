@@ -37,10 +37,12 @@ class _Base:
     async def request(self, method: str, path: str, *, json_body: Any = None, params: Optional[dict] = None,
                       timeout: float = 4.0) -> httpx.Response:
         try:
-            return await self.http.request(method, self.base() + path, json=json_body, params=params,
-                                           headers=self.headers(), timeout=timeout)
+            r = await self.http.request(method, self.base() + path, json=json_body, params=params,
+                                        headers=self.headers(), timeout=timeout)
         except httpx.HTTPError as exc:
             raise DeviceError(f"{self.role} unreachable: {exc.__class__.__name__}") from exc
+        self.registry.touch(self.role)   # it answered: keep it online
+        return r
 
 
 class CameraClient(_Base):
@@ -170,6 +172,8 @@ class StreamHub:
             self.kbps = 0.8 * self.kbps + 0.2 * (len(frame) * 8 / 1000 / dt)
         self.latest, self.latest_ts = frame, now
         self.seq += 1
+        if self.seq % 30 == 1:        # the camera is streaming: it is alive (cheap, not every frame)
+            self.registry.touch("cam")
         for q in list(self._waiters):
             if not q.full():
                 q.put_nowait(frame)

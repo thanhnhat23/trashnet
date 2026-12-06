@@ -39,7 +39,13 @@ class Shell extends StatefulWidget {
 
 class _ShellState extends State<Shell> {
   int tab = 0;
-  static const names = ['Live', 'Lịch sử', 'Thống kê', 'Thiết bị', 'Cài đặt'];
+  static const tabs = [
+    ('Live', Icons.videocam_outlined, Icons.videocam),
+    ('Lịch sử', Icons.history, Icons.history),
+    ('Thống kê', Icons.bar_chart_outlined, Icons.bar_chart),
+    ('Thiết bị', Icons.memory_outlined, Icons.memory),
+    ('Cài đặt', Icons.settings_outlined, Icons.settings),
+  ];
 
   Widget _page() => switch (tab) {
         0 => const LivePage(),
@@ -57,27 +63,36 @@ class _ShellState extends State<Shell> {
           return Scaffold(
             appBar: AppBar(
               titleSpacing: 16,
-              title: const Text('TrashNet', style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold, letterSpacing: 1)),
+              toolbarHeight: 60,
+              title: const Row(mainAxisSize: MainAxisSize.min, children: [
+                RecycleLogo(size: 32),
+                SizedBox(width: 10),
+                Flexible(child: Text('TrashNet', overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontSize: 19, fontWeight: FontWeight.w700, letterSpacing: -0.2))),
+              ]),
               actions: [
                 Padding(
-                  padding: const EdgeInsets.only(right: 16),
-                  child: Row(children: [
-                    StatusDot(appState.connected ? 'ok' : 'bad', appState.mode == Mode.server ? 'server' : 'app'),
-                    const SizedBox(width: 8),
-                    StatusDot(d['cam']?['online'] == true ? 'ok' : 'bad', 'cam'),
-                    const SizedBox(width: 8),
-                    StatusDot(d['actuator']?['online'] == true ? 'ok' : 'bad', 'act'),
+                  padding: const EdgeInsets.only(right: 12),
+                  child: Wrap(spacing: 6, children: [
+                    StatusPill(appState.connected, appState.mode == Mode.server ? 'Server' : 'App'),
+                    StatusPill(d['cam']?['online'] == true, 'Cam'),
+                    StatusPill(d['actuator']?['online'] == true, 'Act'),
                   ]),
                 ),
               ],
             ),
-            body: SafeArea(child: SingleChildScrollView(padding: EdgeInsets.all(tab == 0 ? 8 : 16), child: Center(
+            body: SafeArea(child: SingleChildScrollView(padding: EdgeInsets.all(tab == 0 ? 12 : 16), child: Center(
               child: ConstrainedBox(constraints: BoxConstraints(maxWidth: tab == 0 ? 1400 : 1040), child: _page())))),
-            bottomNavigationBar: NavigationBar(
-              selectedIndex: tab,
-              onDestinationSelected: (i) => setState(() => tab = i),
-              labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
-              destinations: [for (final n in names) NavigationDestination(icon: const SizedBox.shrink(), label: n)],
+            bottomNavigationBar: DecoratedBox(
+              decoration: BoxDecoration(border: Border(top: BorderSide(color: paletteOf(context).line))),
+              child: NavigationBar(
+                selectedIndex: tab,
+                onDestinationSelected: (i) => setState(() => tab = i),
+                labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
+                destinations: [
+                  for (final t in tabs) NavigationDestination(icon: Icon(t.$2), selectedIcon: Icon(t.$3), label: t.$1),
+                ],
+              ),
             ),
           );
         },
