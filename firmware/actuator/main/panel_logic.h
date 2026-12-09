@@ -28,6 +28,8 @@ typedef struct {
     bool tray_error;             /* tray_lost or needs_home */
     bool full[5];                /* index 1..4 */
     int lid_bin;
+    bool scale_ok;               /* live HX711 weight is valid */
+    int weight_g10;              /* live load cell reading in 0.1 g */
     tn_panel_msg_t msg;
 } panel_in_t;
 

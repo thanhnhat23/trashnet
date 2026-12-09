@@ -54,6 +54,8 @@ static void panel_task(void *arg) {
                 in.tray_error = s.tray_lost || s.needs_home;
                 memcpy(in.full, s.full, sizeof in.full);
                 in.lid_bin = act_calib()->lid_bin;
+                in.scale_ok = s.scale_ok;
+                in.weight_g10 = s.weight_g10;
                 in.msg = s.panel;
             }
             panel_compose(&in, &out);

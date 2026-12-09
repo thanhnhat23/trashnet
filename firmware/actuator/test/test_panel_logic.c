@@ -7,6 +7,7 @@ static panel_in_t base(void) {
     panel_in_t in;
     memset(&in, 0, sizeof in);
     in.booted = true; in.cb1_valid = true; in.lid_bin = 3; in.now_ms = 100000;
+    in.scale_ok = true; in.weight_g10 = 0;
     return in;
 }
 
@@ -37,73 +38,67 @@ int main(void) {
     o = run(&in);
     assert(is(&o, 0, "Chua co WiFi") && is(&o, 1, "..ACTUATOR-ab12"));
 
-    in = base();                                         /* ready */
+    in = base();                                         /* ready / idle: Welcome + live weight */
     o = run(&in);
-    assert(is(&o, 0, "Phan loai rac") && is(&o, 1, "San sang") && o.green == LED_ON && o.red == LED_OFF);
+    assert(is(&o, 0, "Welcome") && is(&o, 1, "Can nang: 0 g") && o.green == LED_ON && o.red == LED_OFF);
 
-    in.cb1_valid = false;                                /* no CB1 reading yet */
+    in = base(); in.scale_ok = false;                    /* no HX711 reading yet */
+    o = run(&in);
+    assert(is(&o, 0, "Welcome") && is(&o, 1, "Can nang: -- g"));
+
+    in = base(); in.cb1_valid = false;                   /* no CB1 reading yet */
     o = run(&in);
     assert(o.green == LED_BLINK && o.red == LED_OFF);
 
-    /* sort jobs: all four lines of the table, each exactly 16 wide */
+    /* sort jobs: top line shows bin 1..4, bottom line stays fixed on live weight */
     const char *names[5] = {"", "Giay -> Ngan 1", "Thuy tinh->Ngan2", "Rac khac->Ngan 3", "Nhua -> Ngan 4"};
     for (int b = 1; b <= 4; b++) {
-        in = base(); in.msg.mode = PM_SORT; in.msg.bin = b;
+        in = base(); in.msg.mode = PM_SORT; in.msg.bin = b; in.weight_g10 = 1249;   /* 124.9 g -> 125 g */
         o = run(&in);
-        assert(is(&o, 0, names[b]) && is(&o, 1, "Dang xu ly..."));
+        assert(is(&o, 0, names[b]) && is(&o, 1, "Can nang: 125 g"));
     }
-    in = base(); in.msg.mode = PM_SORT; in.msg.bin = 2; in.msg.weighed = true; in.msg.weight_g10 = 1249;   /* 124.9 g */
-    o = run(&in);
-    assert(is(&o, 0, "Thuy tinh->Ngan2") && is(&o, 1, "Nang 125 g"));
 
-    in.msg.done_ms = in.now_ms - 1000;                   /* done: "Xong!" for 5 s, then back to ready */
+    in = base(); in.msg.mode = PM_SORT; in.msg.bin = 2; in.weight_g10 = 50000;     /* 5000 g fits 16 cols */
+    in.msg.done_ms = in.now_ms - 1000;                   /* stays on bin name for 5 s, then back to Welcome */
     o = run(&in);
-    assert(is(&o, 1, "Xong!"));
+    assert(is(&o, 0, "Thuy tinh->Ngan2") && is(&o, 1, "Can nang: 5000 g"));
     in.now_ms = in.msg.done_ms + PANEL_HOLD_DONE_MS;
     o = run(&in);
-    assert(is(&o, 0, "Phan loai rac") && is(&o, 1, "San sang"));
+    assert(is(&o, 0, "Welcome") && is(&o, 1, "Can nang: 5000 g"));
 
-    in = base(); in.msg.mode = PM_LID;                   /* hand over CB2 */
+    in = base(); in.msg.mode = PM_LID; in.weight_g10 = 250;   /* hand over CB2 */
     o = run(&in);
-    assert(is(&o, 0, "Mo nap ngan 3") && is(&o, 1, "Bo rac vao..."));
+    assert(is(&o, 0, "Mo nap ngan 3") && is(&o, 1, "Can nang: 25 g"));
 
-    in = base(); in.msg.mode = PM_MANUAL; strcpy(in.msg.text, "Quay ngan 2");
+    in = base(); in.msg.mode = PM_MANUAL; strcpy(in.msg.text, "Quay ngan 2"); in.weight_g10 = 100;
     o = run(&in);
-    assert(is(&o, 0, "Dieu khien tay") && is(&o, 1, "Quay ngan 2"));
+    assert(is(&o, 0, "Quay ngan 2") && is(&o, 1, "Can nang: 10 g"));
 
-    /* full warnings: line 2 always shows them, the LED follows the lid bin only */
-    in = base(); in.full[3] = true;
+    /* full warnings: line 1 shows full when idle, line 2 stays fixed on weight */
+    in = base(); in.full[3] = true; in.weight_g10 = 3000;
     o = run(&in);
-    assert(is(&o, 0, "Phan loai rac") && is(&o, 1, "NGAN 3 DAY! Do") && o.red == LED_ON && o.green == LED_OFF);
+    assert(is(&o, 0, "NGAN 3 DAY! Do") && is(&o, 1, "Can nang: 300 g") && o.red == LED_ON && o.green == LED_OFF);
 
     in = base(); in.full[2] = true;                      /* scale bin full: LCD yes, LED no (no LED for bin 2) */
     o = run(&in);
-    assert(is(&o, 1, "NGAN 2 DAY! Do") && o.green == LED_ON && o.red == LED_OFF);
+    assert(is(&o, 0, "NGAN 2 DAY! Do") && is(&o, 1, "Can nang: 0 g") && o.green == LED_ON && o.red == LED_OFF);
 
     in = base(); in.full[2] = in.full[3] = true;
     o = run(&in);
-    assert(is(&o, 1, "NGAN 2,3 DAY!") && o.red == LED_ON);
+    assert(is(&o, 0, "NGAN 2,3 DAY!") && o.red == LED_ON);
 
-    in = base(); in.full[3] = true; in.msg.mode = PM_SORT; in.msg.bin = 3;   /* rubbish kept although the bin is full */
+    in = base(); in.full[3] = true; in.msg.mode = PM_SORT; in.msg.bin = 3;   /* sorting bin still shown on line 1 */
     o = run(&in);
-    assert(is(&o, 0, "Rac khac->Ngan 3") && is(&o, 1, "NGAN 3 DAY! Do"));
-
-    in = base(); in.full[3] = true; in.msg.mode = PM_SORT; in.msg.bin = 3; in.msg.done_ms = in.now_ms - 10;   /* full beats "Xong!" */
-    o = run(&in);
-    assert(is(&o, 1, "NGAN 3 DAY! Do"));
+    assert(is(&o, 0, "Rac khac->Ngan 3") && is(&o, 1, "Can nang: 0 g"));
 
     /* faults */
-    in = base(); in.tray_error = true;
+    in = base(); in.tray_error = true; in.weight_g10 = 500;
     o = run(&in);
-    assert(is(&o, 0, "Loi mam xoay") && is(&o, 1, "Can dat Home") && o.red == LED_BLINK && o.green == LED_OFF);
-
-    in = base(); in.tray_error = true; in.full[3] = true;
-    o = run(&in);
-    assert(is(&o, 0, "Loi mam xoay") && is(&o, 1, "NGAN 3 DAY! Do"));
+    assert(is(&o, 0, "Loi mam xoay") && is(&o, 1, "Can nang: 50 g") && o.red == LED_BLINK && o.green == LED_OFF);
 
     in = base(); in.cb1_fault = true;
     o = run(&in);
-    assert(o.red == LED_BLINK && o.green == LED_OFF && is(&o, 1, "San sang"));
+    assert(o.red == LED_BLINK && o.green == LED_OFF && is(&o, 0, "Welcome") && is(&o, 1, "Can nang: 0 g"));
 
     /* a lid bin outside 1..4 must not crash or light the red LED */
     in = base(); in.lid_bin = 0; in.full[1] = true;
