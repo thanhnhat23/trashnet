@@ -65,25 +65,24 @@ void panel_compose(const panel_in_t *in, panel_out_t *o) {
     bool sort = m->mode == PM_SORT && (m->done_ms == 0 || in->now_ms - m->done_ms < PANEL_HOLD_DONE_MS);
     bool has_full = full_line(in, full);
 
+    /* Line 1: bin 1/2/3/4 when sorting, "Welcome" when idle (with error/lid/manual/full overrides). */
     if (in->tray_error) put(o->line[0], "Loi mam xoay");
     else if (sort) sort_line(o->line[0], m->bin);
     else if (m->mode == PM_LID) {
         snprintf(b, sizeof b, "Mo nap ngan %d", in->lid_bin >= 1 && in->lid_bin <= 4 ? in->lid_bin : 3);
         put(o->line[0], b);
-    } else if (m->mode == PM_MANUAL) put(o->line[0], "Dieu khien tay");
-    else put(o->line[0], "Phan loai rac");
+    } else if (m->mode == PM_MANUAL) put(o->line[0], m->text[0] ? m->text : "Dieu khien tay");
+    else if (has_full) memcpy(o->line[0], full, sizeof full);
+    else put(o->line[0], "Welcome");
 
-    if (has_full) memcpy(o->line[1], full, sizeof full);              /* a full bin always wins line 2 */
-    else if (in->tray_error) put(o->line[1], "Can dat Home");
-    else if (sort) {
-        if (m->done_ms) put(o->line[1], "Xong!");
-        else if (m->weighed) {
-            snprintf(b, sizeof b, "Nang %d g", m->weight_g10 > 0 ? (m->weight_g10 + 5) / 10 : 0);
-            put(o->line[1], b);
-        } else put(o->line[1], "Dang xu ly...");
-    } else if (m->mode == PM_LID) put(o->line[1], "Bo rac vao...");
-    else if (m->mode == PM_MANUAL) put(o->line[1], m->text);
-    else put(o->line[1], "San sang");
+    /* Line 2: always fixed to live scale weight. */
+    if (in->scale_ok) {
+        int g = in->weight_g10 > 0 ? (in->weight_g10 + 5) / 10 : 0;
+        snprintf(b, sizeof b, "Can nang: %d g", g);
+        put(o->line[1], b);
+    } else {
+        put(o->line[1], "Can nang: -- g");
+    }
 
     if (in->tray_error || in->cb1_fault) o->red = LED_BLINK;
     else if (!in->cb1_valid) o->green = LED_BLINK;

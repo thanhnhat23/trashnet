@@ -1,0 +1,146 @@
+{
+  "version": 1,
+  "author": "TrashNet",
+  "editor": "wokwi",
+  "parts": [
+    { "type": "board-esp32-devkit-c-v4", "id": "esp", "top": 160, "left": 260, "attrs": {} },
+    {
+      "type": "wokwi-text",
+      "id": "lbl_top",
+      "top": -220.8,
+      "left": -9.6,
+      "attrs": { "text": "[1] HIỂN THỊ & BÁO ĐẦY THÙNG" }
+    },
+    { "type": "wokwi-hc-sr04", "id": "us_full", "top": -170, "left": 20, "attrs": {} },
+    {
+      "type": "wokwi-text",
+      "id": "lbl_us_full",
+      "top": -192,
+      "left": 9.6,
+      "attrs": { "text": "Siêu âm báo đầy thùng rác" }
+    },
+    {
+      "type": "wokwi-lcd1602",
+      "id": "lcd",
+      "top": -175,
+      "left": 320,
+      "attrs": { "pins": "i2c", "i2cAddress": "0x27" }
+    },
+    {
+      "type": "wokwi-text",
+      "id": "lbl_scale",
+      "top": 38.4,
+      "left": -240,
+      "attrs": { "text": "[2] CỤM CÂN RÁC" }
+    },
+    { "type": "wokwi-hx711", "id": "hx711", "top": 70, "left": -240, "attrs": { "type": "5kg" } },
+    {
+      "type": "wokwi-text",
+      "id": "lbl_sort",
+      "top": 268.8,
+      "left": -220.8,
+      "attrs": { "text": "[3] CỤM QUAY & HẤT RÁC" }
+    },
+    { "type": "wokwi-servo", "id": "servo_dump", "top": 290, "left": -240, "attrs": {} },
+    {
+      "type": "wokwi-text",
+      "id": "lbl_servo_dump",
+      "top": 297.6,
+      "left": -355.2,
+      "attrs": { "text": "Servo Hất rác xuống thùng" }
+    },
+    { "type": "wokwi-servo", "id": "servo_tray", "top": 430, "left": -240, "attrs": {} },
+    {
+      "type": "wokwi-text",
+      "id": "lbl_servo_tray",
+      "top": 518.4,
+      "left": -249.6,
+      "attrs": { "text": "Servo Quay khay đến thùng rác" }
+    },
+    {
+      "type": "wokwi-text",
+      "id": "lbl_lid",
+      "top": -19.2,
+      "left": 556.8,
+      "attrs": { "text": "[4] CỤM MỞ NẮP & ĐÈN BÁO" }
+    },
+    { "type": "wokwi-hc-sr04", "id": "us_lid", "top": 30, "left": 580, "attrs": {} },
+    {
+      "type": "wokwi-text",
+      "id": "lbl_us_lid",
+      "top": 0,
+      "left": 576,
+      "attrs": { "text": "Siêu âm tự động mở nắp" }
+    },
+    { "type": "wokwi-servo", "id": "servo_lid", "top": 228.4, "left": 576, "attrs": {} },
+    {
+      "type": "wokwi-text",
+      "id": "lbl_servo_lid",
+      "top": 307.2,
+      "left": 633.6,
+      "attrs": { "text": "Servo Mở nắp" }
+    },
+    {
+      "type": "wokwi-resistor",
+      "id": "r_ok",
+      "top": 435.95,
+      "left": 556.8,
+      "attrs": { "value": "330" }
+    },
+    {
+      "type": "wokwi-led",
+      "id": "led_ok",
+      "top": 370.8,
+      "left": 666.2,
+      "attrs": { "color": "green", "label": "OK" }
+    },
+    {
+      "type": "wokwi-resistor",
+      "id": "r_full",
+      "top": 474.35,
+      "left": 556.8,
+      "attrs": { "value": "330" }
+    },
+    {
+      "type": "wokwi-led",
+      "id": "led_full",
+      "top": 438,
+      "left": 666.2,
+      "attrs": { "color": "red", "label": "FULL" }
+    }
+  ],
+  "connections": [
+    [ "lcd:SDA", "esp:23", "blue", [ "h-20", "v200", "h110", "*", "h20" ] ],
+    [ "lcd:SCL", "esp:22", "yellow", [ "h-30", "v200", "h130", "*", "h30" ] ],
+    [ "lcd:GND", "esp:GND.1", "black", [ "h-10", "v210", "h90", "*", "h10" ] ],
+    [ "us_full:TRIG", "esp:19", "teal", [ "v190", "h320", "*", "h40" ] ],
+    [ "us_full:ECHO", "esp:35", "deepskyblue", [ "v200", "h80", "*", "h-30" ] ],
+    [ "us_full:GND", "lcd:GND", "black", [ "v20", "h150", "*", "h-10" ] ],
+    [ "us_full:VCC", "lcd:VCC", "red", [ "v35", "h170", "*", "h-20" ] ],
+    [ "hx711:VCC", "esp:3V3", "red", [ "h-20", "v55", "h440", "*", "h-20" ] ],
+    [ "hx711:DT", "esp:32", "purple", [ "h-30", "v90", "h450", "*", "h-40" ] ],
+    [ "hx711:SCK", "esp:33", "cyan", [ "h-40", "v100", "h460", "*", "h-50" ] ],
+    [ "hx711:GND", "esp:GND.2", "black", [ "h-50", "v145", "h470", "*", "h-60" ] ],
+    [ "servo_dump:PWM", "esp:25", "gold", [ "h-20", "v25", "h454.61", "v-118.4" ] ],
+    [ "servo_tray:PWM", "esp:26", "orange", [ "h-30", "v-47.8", "h454.61", "v-176" ] ],
+    [ "servo_tray:V+", "servo_dump:V+", "red", [ "h-45", "v-140", "*", "h-45" ] ],
+    [ "servo_dump:V+", "esp:5V", "red", [ "h-45", "v60", "h450", "*", "h-30" ] ],
+    [ "servo_tray:GND", "servo_dump:GND", "black", [ "h-55", "v-140", "*", "h-55" ] ],
+    [ "servo_dump:GND", "esp:GND.2", "black", [ "h-55", "v53.6", "h595.76", "v-204.8" ] ],
+    [ "us_lid:TRIG", "esp:21", "limegreen", [ "v85", "h-220", "*", "h50" ] ],
+    [ "us_lid:ECHO", "esp:34", "green", [ "v20", "h-440", "*", "h-45" ] ],
+    [ "lcd:VCC", "us_lid:VCC", "red", [ "h-20", "v296.7", "h325", "h22.3" ] ],
+    [ "us_lid:VCC", "servo_lid:V+", "red", [ "v110", "h-115", "*", "h-50" ] ],
+    [ "us_lid:GND", "servo_lid:GND", "black", [ "v95", "h-120", "*", "h-30" ] ],
+    [ "servo_lid:PWM", "esp:27", "limegreen", [ "h-40", "v135", "h-360", "*", "h-90" ] ],
+    [ "servo_lid:V+", "esp:5V", "red", [ "h-50", "v145", "h-340", "*", "h-20" ] ],
+    [ "servo_lid:GND", "esp:GND.3", "black", [ "h-30", "v125", "*", "h20" ] ],
+    [ "esp:13", "r_ok:1", "green", [ "h-100", "v90", "h390", "*", "h-20" ] ],
+    [ "r_ok:2", "led_ok:A", "green", [ "h20", "v-10" ] ],
+    [ "led_ok:C", "esp:GND.3", "black", [ "v20", "h-270", "*", "h30" ] ],
+    [ "esp:12", "r_full:1", "red", [ "h-110", "v180", "h400", "*", "h-20" ] ],
+    [ "r_full:2", "led_full:A", "red", [ "h20", "v-10" ] ],
+    [ "led_full:C", "led_ok:C", "black", [ "v-60", "h0" ] ]
+  ],
+  "dependencies": {}
+}

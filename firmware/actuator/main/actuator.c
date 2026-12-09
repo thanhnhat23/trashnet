@@ -20,14 +20,14 @@ static const char *TAG = "act";
 #define HYST_RELEASE_CM10 15   /* CB2 (hand): release 1.5 cm above the trigger distance */
 #define SENSE_SETTLE_MS 300    /* after a job: the lid servo and the rubbish need this long before an echo can be trusted */
 #define CB2_GAP_MS 20          /* pause between two CB2 rounds (a round of 3 echoes already takes ~90 ms) */
-#define CB1_EVERY_ROUNDS 8     /* CB1 (fill level) is read once per this many CB2 rounds: about once a second */
+#define CB1_EVERY_ROUNDS 2     /* CB1 (fill level) is read every ~0.3 s for fast response */
 enum { K_SORT, K_ROTATE, K_DUMP, K_LID, K_JOG, K_ANGLE, K_AUTO_LID };
 
 static tn_calib_t g_cal = {
-    .tray = {.neutral_us = 1500, .delta_us = 250, .t90_fwd_ms = 950, .t90_rev_ms = 1010, .t180_fwd_ms = 1850, .t180_rev_ms = 1955,
+    .tray = {.neutral_us = 1500, .delta_us = 200, .t90_fwd_ms = 1100, .t90_rev_ms = 1100, .t180_fwd_ms = 2200, .t180_rev_ms = 2150,
              .ramp_ms = 0, .brake_ms = 0, .brake_us = 0, .bin4_dir = 1, .trim_ms = {0, 0, 0, 0}},
-    .dump_rest = 4, .dump_target = 87, .dump_fwd_ms = 600, .dump_hold_ms = 1500, .dump_rev_ms = 600,
-    .lid_rest = 10, .lid_open = 0,   /* closed 10 deg, open 0 deg: as measured on the original firmware */ .full_cm10 = 30, .lid_cm10 = 30, .lid_settle_ms = 400, .lid_auto = true, .version = 1,
+    .dump_rest = 0, .dump_target = 50, .dump_fwd_ms = 600, .dump_hold_ms = 1500, .dump_rev_ms = 600,
+    .lid_rest = 0, .lid_open = 90, .full_cm10 = 30, .lid_cm10 = 30, .lid_settle_ms = 400, .lid_auto = true, .version = 1,
     .lid_bin = 3, .scale_bin = 2, .scale_full_g = 4000, .scale_min_item_g = 2,
     .lid_hold_ms = 2500, .lid_quiet_ms = 800,
 };
@@ -218,7 +218,11 @@ static void goto_bin(int bin) {
 #define SC_STABLE_TOL_G 3.0f      /* stable = the window spreads by less than this */
 #define SC_FULL_RELEASE_G 200     /* full-by-weight releases this far below the limit */
 static int32_t g_offset;                    /* raw counts at zero (tare) */
+#ifdef WOKWI_SIM
+static float g_factor = 0.42f;              /* Wokwi 5 kg HX711 outputs 420 counts/kg = 0.42 counts/g */
+#else
 static float g_factor = 430.0f;             /* counts per gram: a rough guess for a 5 kg cell at 3.3 V until calibrated */
+#endif
 static bool g_factor_cal;                   /* the user calibrated the factor with a known mass */
 static int32_t g_win[SC_WIN];
 static int g_win_n;
@@ -387,6 +391,10 @@ int act_scale_get_json(char *b, size_t n) {
 
 /* Restore from the server backup. A factor outside what a 5 kg cell can give is refused. */
 int act_scale_set(int32_t offset, float factor, bool cal) {
+#ifdef WOKWI_SIM
+    (void)offset; (void)factor; (void)cal;
+    return 0;   /* keep Wokwi's 0.42 counts/g intact and avoid polluting device_config.json */
+#endif
     float a = factor < 0 ? -factor : factor;
     if (a < 1.0f || a > 100000.0f) return -2;
     xSemaphoreTake(g_lock, portMAX_DELAY);
@@ -441,7 +449,7 @@ static void sensor_task(void *arg) {
             int df = -1;                 /* -1 = CB1 not read in this round */
             if (since_job > SENSE_SETTLE_MS && ++rounds >= CB1_EVERY_ROUNDS) {
                 rounds = 0;
-                df = sample_cm10(PIN_TRIG_FULL, PIN_ECHO_FULL, 5);
+                df = sample_cm10(PIN_TRIG_FULL, PIN_ECHO_FULL, 3);
             }
             xSemaphoreTake(g_lock, portMAX_DELAY);
             bool idle = g_snap.state == ST_IDLE;   /* a job may have started while we measured: those echoes are void */
@@ -452,7 +460,7 @@ static void sensor_task(void *arg) {
                     g_snap.dist_full_cm10 = df;
                     if (df > 0) g_snap.fill_cm10[g_cal.lid_bin] = df;
                     cb1_note(df);
-                    g_cb1_full = tn_level_update(&g_cb1_h, df, g_cal.full_cm10, 3) != 0;
+                    g_cb1_full = tn_level_update(&g_cb1_h, df, g_cal.full_cm10, 2) != 0;
                     refresh_full_flags();
                 }
             }
