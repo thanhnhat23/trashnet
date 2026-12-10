@@ -1,16 +1,16 @@
 {
   "model": "trashnet-det.pt",
-  "source": "active learning round 2 (Kaggle, train_round2, resumed from round 1, 30 epochs)",
-  "trained_at": "2026-11-24",
+  "source": "OV2640 2-stage domain fine-tuning (YOLO11s, Stage 1: 20 ep degraded+real -> Stage 2: 20 ep real x6 + replay)",
+  "trained_at": "2026-12-10",
   "classes": ["Battery", "Bio", "Glass", "Mask", "Metal", "Paper", "Plastic"],
-  "map50": 0.97918,
-  "map50_95": 0.88419,
-  "precision": 0.96636,
-  "recall": 0.97912,
-  "val_images": 178,
+  "map50": 0.973,
+  "map50_95": 0.893,
+  "precision": 0.980,
+  "recall": 0.962,
+  "val_images": 52,
   "imgsz": 640,
-  "conf": 0.3,
-  "conf_low": 0.08,
-  "tau": 0.45,
-  "note": "conf/conf_low/tau are the defaults, not tuned for this model yet: run ml/eval_detect7.py on real tray photos to tune them."
+  "conf": 0.50,
+  "conf_low": 0.10,
+  "tau": 0.70,
+  "note": "Tuned via ml/eval_detect7.py on val_real (52 OV2640 photos: 100.0% 4-bin accuracy, 5.6% miss rate, macro-F1=0.972 across conf 0.10..0.70) and verified on data/detect/val (178 photos: 97.8% 4-bin accuracy; Bio F1=94.5%, Glass F1=98.1%)."
 }
