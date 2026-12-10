@@ -1,0 +1,338 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1520" height="1020" viewBox="0 0 1520 1020">
+  <defs>
+    <style>
+      .title { font: 700 24px "Segoe UI", Arial, sans-serif; fill: #0F172A; }
+      .grp-hdr { font: 700 13px "Segoe UI", Arial, sans-serif; fill: #FFFFFF; }
+      .comp-t { font: 700 13px "Segoe UI", Arial, sans-serif; fill: #0F172A; text-anchor: middle; }
+      .comp-s { font: 500 11px "Segoe UI", Arial, sans-serif; fill: #475569; text-anchor: middle; }
+      .pin-l { font: 700 10.5px "Consolas", "Segoe UI", monospace; fill: #1E293B; text-anchor: start; }
+      .pin-r { font: 700 10.5px "Consolas", "Segoe UI", monospace; fill: #1E293B; text-anchor: end; }
+      .pin-c { font: 700 10px "Consolas", "Segoe UI", monospace; fill: #1E293B; text-anchor: middle; }
+      .esp-pin-l { font: 700 10.5px "Consolas", monospace; fill: #F8FAFC; text-anchor: start; }
+      .esp-pin-r { font: 700 10.5px "Consolas", monospace; fill: #F8FAFC; text-anchor: end; }
+      .esp-lbl { font: 700 16px "Segoe UI", Arial, sans-serif; fill: #F8FAFC; text-anchor: middle; }
+      .esp-sub { font: 500 11px "Segoe UI", Arial, sans-serif; fill: #94A3B8; text-anchor: middle; }
+      .leg-t { font: 600 12px "Segoe UI", Arial, sans-serif; fill: #1E293B; }
+    </style>
+  </defs>
+
+  <!-- Pure White Background -->
+  <rect x="0" y="0" width="1520" height="1020" fill="#FFFFFF"/>
+
+  <!-- Title -->
+  <text x="760" y="38" text-anchor="middle" class="title">SƠ ĐỒ ĐẤU NỐI PHẦN CỨNG — ESP32 ACTUATOR (TRASHNET)</text>
+
+  <!-- ===================== CLUSTER FRAMES (4 CLUSTERS) ===================== -->
+  <!-- Cluster 1: Top -->
+  <rect x="330" y="58" width="840" height="195" rx="12" fill="#F8FAFC" stroke="#0284C7" stroke-width="1.6" stroke-dasharray="7,4"/>
+  <rect x="330" y="58" width="285" height="26" rx="8" fill="#0284C7"/>
+  <text x="344" y="75" class="grp-hdr">[1] HIỂN THỊ &amp; ĐO ĐẦY THÙNG</text>
+
+  <!-- Cluster 2: Left Top -->
+  <rect x="34" y="290" width="380" height="215" rx="12" fill="#FAF5FF" stroke="#7C3AED" stroke-width="1.6" stroke-dasharray="7,4"/>
+  <rect x="34" y="290" width="235" height="26" rx="8" fill="#7C3AED"/>
+  <text x="48" y="307" class="grp-hdr">[2] CỤM CÂN RÁC (HX711)</text>
+
+  <!-- Cluster 3: Left Bottom -->
+  <rect x="34" y="535" width="380" height="365" rx="12" fill="#FFFBEB" stroke="#D97706" stroke-width="1.6" stroke-dasharray="7,4"/>
+  <rect x="34" y="535" width="235" height="26" rx="8" fill="#D97706"/>
+  <text x="48" y="552" class="grp-hdr">[3] CỤM QUAY &amp; HẤT RÁC</text>
+
+  <!-- Cluster 4: Right -->
+  <rect x="1080" y="290" width="406" height="610" rx="12" fill="#F0FDF4" stroke="#16A34A" stroke-width="1.6" stroke-dasharray="7,4"/>
+  <rect x="1080" y="290" width="250" height="26" rx="8" fill="#16A34A"/>
+  <text x="1094" y="307" class="grp-hdr">[4] CỤM MỞ NẮP &amp; ĐÈN BÁO</text>
+
+  <!-- ===================== WIRES (DRAWN BEHIND COMPONENTS FOR CLEAN PIN ENTRY) ===================== -->
+  <g fill="none" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round">
+
+    <!-- ===== CLUSTER 1 WIRES (LCD + US_FULL) ===== -->
+    <!-- LCD SDA -> ESP:23 (blue) -->
+    <polyline points="820,174 795,174 795,315 885,315 885,432 840,432" stroke="#2563EB"/>
+    <!-- LCD SCL -> ESP:22 (amber) -->
+    <polyline points="820,196 783,196 783,303 897,303 897,462 840,462" stroke="#D97706"/>
+    <!-- LCD GND -> ESP:GND.1 (black) -->
+    <polyline points="820,130 807,130 807,327 873,327 873,402 840,402" stroke="#1E293B"/>
+    <!-- US_FULL GND -> LCD GND (black) -->
+    <polyline points="545,222 545,244 807,244" stroke="#1E293B"/>
+    <!-- US_FULL ECHO -> ESP:35 (deepskyblue) -->
+    <polyline points="515,222 515,462 660,462" stroke="#0284C7"/>
+    <!-- US_FULL TRIG -> ESP:19 (teal) -->
+    <polyline points="485,222 485,290 912,290 912,522 840,522" stroke="#0D9488"/>
+    <!-- US_FULL VCC -> LCD VCC (red) -->
+    <polyline points="455,222 455,260 768,260 768,152 820,152" stroke="#DC2626"/>
+    <!-- LCD VCC -> US_LID VCC (red 5V top bus) -->
+    <polyline points="768,260 1235,260 1235,446" stroke="#DC2626"/>
+
+    <!-- ===== CLUSTER 2 WIRES (HX711) ===== -->
+    <!-- HX711 VCC -> ESP:3V3 (red) -->
+    <polyline points="224,380 560,380 560,402 660,402" stroke="#DC2626"/>
+    <!-- HX711 DT -> ESP:32 (purple) -->
+    <polyline points="224,404 548,404 548,492 660,492" stroke="#9333EA"/>
+    <!-- HX711 SCK -> ESP:33 (cyan) -->
+    <polyline points="224,428 536,428 536,522 660,522" stroke="#0891B2"/>
+    <!-- HX711 GND -> ESP:GND.2 (black) -->
+    <polyline points="224,452 496,452 496,672 660,672" stroke="#1E293B"/>
+
+    <!-- ===== CLUSTER 3 WIRES (SERVO DUMP + SERVO TRAY) ===== -->
+    <!-- SERVO DUMP PWM -> ESP:25 (gold/amber) -->
+    <polyline points="354,666 560,666 560,552 660,552" stroke="#CA8A04"/>
+    <!-- SERVO TRAY PWM -> ESP:26 (orange) -->
+    <polyline points="354,826 574,826 574,582 660,582" stroke="#EA580C"/>
+    <!-- SERVO DUMP + TRAY V+ -> ESP:5V (red daisy-chain) -->
+    <polyline points="354,642 468,642 468,732 660,732" stroke="#DC2626"/>
+    <polyline points="354,802 468,802 468,732" stroke="#DC2626"/>
+    <!-- SERVO DUMP + TRAY GND -> ESP:GND.2 (black daisy-chain) -->
+    <polyline points="354,618 496,618 496,672" stroke="#1E293B"/>
+    <polyline points="354,778 496,778 496,672" stroke="#1E293B"/>
+
+    <!-- ===== CLUSTER 4 WIRES (US_LID + SERVO LID + LEDS) ===== -->
+    <!-- US_LID TRIG -> ESP:21 (green) -->
+    <polyline points="1265,446 1265,492 840,492" stroke="#16A34A"/>
+    <!-- US_LID ECHO -> ESP:34 (emerald) -->
+    <polyline points="1295,446 1295,274 600,274 600,432 660,432" stroke="#059669"/>
+    <!-- US_LID VCC -> SERVO_LID V+ -> ESP:5V (red under ESP32) -->
+    <polyline points="1235,446 1235,472 1110,472 1110,602 1164,602" stroke="#DC2626"/>
+    <polyline points="1110,602 1110,775 618,775 618,732 660,732" stroke="#DC2626"/>
+    <!-- US_LID GND -> SERVO_LID GND -> ESP:GND.3 (black) -->
+    <polyline points="1325,446 1325,522 1130,522 1130,578 1164,578" stroke="#1E293B"/>
+    <polyline points="1130,578 1130,732 840,732" stroke="#1E293B"/>
+
+    <!-- SERVO_LID PWM -> ESP:27 (green under ESP32) -->
+    <polyline points="1164,626 1094,626 1094,792 590,792 590,612 660,612" stroke="#16A34A"/>
+
+    <!-- ESP:13 -> R_OK -> LED_OK (green under ESP32) -->
+    <polyline points="660,702 604,702 604,808 1068,808 1068,750 1138,750" stroke="#16A34A"/>
+    <polyline points="1238,750 1330,750" stroke="#16A34A"/>
+
+    <!-- ESP:12 -> R_FULL -> LED_FULL (red under ESP32) -->
+    <polyline points="660,642 522,642 522,846 1138,846" stroke="#DC2626"/>
+    <polyline points="1238,846 1330,846" stroke="#DC2626"/>
+
+    <!-- LED_OK C + LED_FULL C -> ESP:GND.3 (black) -->
+    <polyline points="1364,772 1364,876 1130,876 1130,732" stroke="#1E293B"/>
+    <polyline points="1364,868 1364,876" stroke="#1E293B"/>
+  </g>
+
+  <!-- Junction dots on shared buses -->
+  <g fill="#DC2626">
+    <circle cx="768" cy="260" r="4"/>
+    <circle cx="468" cy="732" r="4"/>
+    <circle cx="1110" cy="602" r="4"/>
+    <circle cx="1235" cy="446" r="4"/>
+  </g>
+  <g fill="#1E293B">
+    <circle cx="807" cy="244" r="4"/>
+    <circle cx="496" cy="672" r="4"/>
+    <circle cx="1130" cy="578" r="4"/>
+    <circle cx="1130" cy="732" r="4"/>
+  </g>
+
+  <!-- ===================== COMPONENT: ESP32 DEVKITC V4 (CENTER) ===================== -->
+  <g>
+    <rect x="660" y="346" width="180" height="412" rx="10" fill="#1E293B" stroke="#0F172A" stroke-width="2.2"/>
+    <!-- RF Shield -->
+    <rect x="698" y="362" width="104" height="92" rx="6" fill="#475569" stroke="#94A3B8" stroke-width="1.5"/>
+    <text x="750" y="405" class="esp-lbl">ESP32</text>
+    <text x="750" y="424" class="esp-sub">DevKitC v4</text>
+    <!-- USB Port -->
+    <rect x="726" y="738" width="48" height="22" rx="3" fill="#94A3B8" stroke="#CBD5E1" stroke-width="1.2"/>
+    <text x="750" y="753" class="pin-c" style="fill:#0F172A">USB</text>
+
+    <!-- Left Pins (12 pins spaced 30px from y=402 to y=732) -->
+    <g>
+      <circle cx="660" cy="402" r="4.5" fill="#FACC15" stroke="#0F172A"/><text x="670" y="406" class="esp-pin-l">3V3</text>
+      <circle cx="660" cy="432" r="4.5" fill="#FACC15" stroke="#0F172A"/><text x="670" y="436" class="esp-pin-l">G34</text>
+      <circle cx="660" cy="462" r="4.5" fill="#FACC15" stroke="#0F172A"/><text x="670" y="466" class="esp-pin-l">G35</text>
+      <circle cx="660" cy="492" r="4.5" fill="#FACC15" stroke="#0F172A"/><text x="670" y="496" class="esp-pin-l">G32</text>
+      <circle cx="660" cy="522" r="4.5" fill="#FACC15" stroke="#0F172A"/><text x="670" y="526" class="esp-pin-l">G33</text>
+      <circle cx="660" cy="552" r="4.5" fill="#FACC15" stroke="#0F172A"/><text x="670" y="556" class="esp-pin-l">G25</text>
+      <circle cx="660" cy="582" r="4.5" fill="#FACC15" stroke="#0F172A"/><text x="670" y="586" class="esp-pin-l">G26</text>
+      <circle cx="660" cy="612" r="4.5" fill="#FACC15" stroke="#0F172A"/><text x="670" y="616" class="esp-pin-l">G27</text>
+      <circle cx="660" cy="642" r="4.5" fill="#FACC15" stroke="#0F172A"/><text x="670" y="646" class="esp-pin-l">G12</text>
+      <circle cx="660" cy="672" r="4.5" fill="#FACC15" stroke="#0F172A"/><text x="670" y="676" class="esp-pin-l">GND</text>
+      <circle cx="660" cy="702" r="4.5" fill="#FACC15" stroke="#0F172A"/><text x="670" y="706" class="esp-pin-l">G13</text>
+      <circle cx="660" cy="732" r="4.5" fill="#FACC15" stroke="#0F172A"/><text x="670" y="736" class="esp-pin-l">5V</text>
+    </g>
+
+    <!-- Right Pins -->
+    <g>
+      <circle cx="840" cy="402" r="4.5" fill="#FACC15" stroke="#0F172A"/><text x="830" y="406" class="esp-pin-r">GND</text>
+      <circle cx="840" cy="432" r="4.5" fill="#FACC15" stroke="#0F172A"/><text x="830" y="436" class="esp-pin-r">G23</text>
+      <circle cx="840" cy="462" r="4.5" fill="#FACC15" stroke="#0F172A"/><text x="830" y="466" class="esp-pin-r">G22</text>
+      <circle cx="840" cy="492" r="4.5" fill="#FACC15" stroke="#0F172A"/><text x="830" y="496" class="esp-pin-r">G21</text>
+      <circle cx="840" cy="522" r="4.5" fill="#FACC15" stroke="#0F172A"/><text x="830" y="526" class="esp-pin-r">G19</text>
+      <circle cx="840" cy="732" r="4.5" fill="#FACC15" stroke="#0F172A"/><text x="830" y="736" class="esp-pin-r">GND</text>
+    </g>
+  </g>
+
+  <!-- ===================== CLUSTER 1 COMPONENTS ===================== -->
+  <!-- HC-SR04 (us_full) -->
+  <g>
+    <rect x="410" y="106" width="180" height="96" rx="8" fill="#1D4ED8" stroke="#1E3A8A" stroke-width="2"/>
+    <circle cx="456" cy="148" r="27" fill="#E2E8F0" stroke="#64748B" stroke-width="2"/>
+    <circle cx="456" cy="148" r="18" fill="#94A3B8"/>
+    <circle cx="544" cy="148" r="27" fill="#E2E8F0" stroke="#64748B" stroke-width="2"/>
+    <circle cx="544" cy="148" r="18" fill="#94A3B8"/>
+    <rect x="488" y="114" width="24" height="10" rx="3" fill="#CBD5E1"/>
+    <text x="500" y="192" class="comp-t" style="fill:#FFFFFF">HC-SR04 (Đo Đầy)</text>
+    <!-- Pins -->
+    <rect x="444" y="202" width="112" height="20" rx="3" fill="#FFFFFF" stroke="#94A3B8"/>
+    <text x="455" y="216" class="pin-c">VCC</text>
+    <text x="485" y="216" class="pin-c">TRG</text>
+    <text x="515" y="216" class="pin-c">ECH</text>
+    <text x="545" y="216" class="pin-c">GND</text>
+  </g>
+
+  <!-- LCD 1602 I2C -->
+  <g>
+    <rect x="820" y="96" width="320" height="132" rx="8" fill="#15803D" stroke="#14532D" stroke-width="2"/>
+    <rect x="862" y="118" width="258" height="88" rx="4" fill="#A3E635" stroke="#365314" stroke-width="2"/>
+    <text x="991" y="152" font-family="Consolas, monospace" font-weight="700" font-size="18" fill="#1A2E05" text-anchor="middle">Welcome         </text>
+    <text x="991" y="182" font-family="Consolas, monospace" font-weight="700" font-size="18" fill="#1A2E05" text-anchor="middle">Can nang: 0 g   </text>
+    <text x="991" y="220" class="comp-s" style="fill:#DCFCE7">LCD 1602 I2C (0x27)</text>
+    <!-- Left I2C pins -->
+    <circle cx="820" cy="130" r="4" fill="#FACC15" stroke="#14532D"/><text x="828" y="134" class="esp-pin-l">GND</text>
+    <circle cx="820" cy="152" r="4" fill="#FACC15" stroke="#14532D"/><text x="828" y="156" class="esp-pin-l">VCC</text>
+    <circle cx="820" cy="174" r="4" fill="#FACC15" stroke="#14532D"/><text x="828" y="178" class="esp-pin-l">SDA</text>
+    <circle cx="820" cy="196" r="4" fill="#FACC15" stroke="#14532D"/><text x="828" y="200" class="esp-pin-l">SCL</text>
+  </g>
+
+  <!-- ===================== CLUSTER 2 COMPONENTS (HX711 + LOAD CELL) ===================== -->
+  <g>
+    <!-- Load cell 5kg bar -->
+    <rect x="58" y="346" width="44" height="132" rx="6" fill="#E2E8F0" stroke="#64748B" stroke-width="2"/>
+    <circle cx="80" cy="378" r="6" fill="#FFFFFF" stroke="#64748B" stroke-width="1.5"/>
+    <circle cx="80" cy="412" r="9" fill="#94A3B8"/>
+    <circle cx="80" cy="446" r="6" fill="#FFFFFF" stroke="#64748B" stroke-width="1.5"/>
+    <text x="80" y="494" class="comp-s">Load Cell 5kg</text>
+    <!-- 4 wires load cell -> HX711 -->
+    <line x1="102" y1="382" x2="140" y2="382" stroke="#DC2626" stroke-width="1.8"/>
+    <line x1="102" y1="398" x2="140" y2="398" stroke="#1E293B" stroke-width="1.8"/>
+    <line x1="102" y1="414" x2="140" y2="414" stroke="#FFFFFF" stroke-width="2.4"/>
+    <line x1="102" y1="414" x2="140" y2="414" stroke="#94A3B8" stroke-width="1.4"/>
+    <line x1="102" y1="430" x2="140" y2="430" stroke="#16A34A" stroke-width="1.8"/>
+
+    <!-- HX711 PCB -->
+    <rect x="140" y="352" width="108" height="122" rx="6" fill="#16A34A" stroke="#14532D" stroke-width="2"/>
+    <rect x="166" y="388" width="28" height="44" rx="2" fill="#1E293B"/>
+    <text x="194" y="372" class="comp-t" style="fill:#FFFFFF">HX711</text>
+    <!-- Right pins -->
+    <circle cx="224" cy="380" r="4" fill="#FACC15" stroke="#14532D"/><text x="218" y="384" class="esp-pin-r">VCC</text>
+    <circle cx="224" cy="404" r="4" fill="#FACC15" stroke="#14532D"/><text x="218" y="408" class="esp-pin-r">DT</text>
+    <circle cx="224" cy="428" r="4" fill="#FACC15" stroke="#14532D"/><text x="218" y="432" class="esp-pin-r">SCK</text>
+    <circle cx="224" cy="452" r="4" fill="#FACC15" stroke="#14532D"/><text x="218" y="456" class="esp-pin-r">GND</text>
+  </g>
+
+  <!-- ===================== CLUSTER 3 COMPONENTS (2 SERVOS) ===================== -->
+  <!-- Servo Dump -->
+  <g>
+    <rect x="64" y="592" width="166" height="96" rx="8" fill="#334155" stroke="#0F172A" stroke-width="2"/>
+    <circle cx="118" cy="640" r="24" fill="#CBD5E1" stroke="#475569" stroke-width="2"/>
+    <rect x="112" y="582" width="12" height="58" rx="6" fill="#F8FAFC" stroke="#475569" stroke-width="1.6"/>
+    <circle cx="118" cy="640" r="6" fill="#475569"/>
+    <text x="184" y="636" class="comp-t" style="fill:#FFFFFF">MG995</text>
+    <text x="184" y="653" class="comp-s" style="fill:#CBD5E1">Hất Rác</text>
+    <!-- Pin block -->
+    <rect x="230" y="604" width="124" height="76" rx="6" fill="#FFFFFF" stroke="#D97706" stroke-width="1.5"/>
+    <text x="292" y="595" class="comp-t">Servo Hất Rác (G25)</text>
+    <text x="344" y="622" class="pin-r">GND</text><circle cx="354" cy="618" r="4" fill="#1E293B"/>
+    <text x="344" y="646" class="pin-r">V+ (5V)</text><circle cx="354" cy="642" r="4" fill="#DC2626"/>
+    <text x="344" y="670" class="pin-r">PWM</text><circle cx="354" cy="666" r="4" fill="#CA8A04"/>
+  </g>
+
+  <!-- Servo Tray -->
+  <g>
+    <rect x="64" y="752" width="166" height="96" rx="8" fill="#334155" stroke="#0F172A" stroke-width="2"/>
+    <circle cx="118" cy="800" r="24" fill="#CBD5E1" stroke="#475569" stroke-width="2"/>
+    <rect x="112" y="742" width="12" height="58" rx="6" fill="#F8FAFC" stroke="#475569" stroke-width="1.6"/>
+    <circle cx="118" cy="800" r="6" fill="#475569"/>
+    <text x="184" y="796" class="comp-t" style="fill:#FFFFFF">MG996R</text>
+    <text x="184" y="813" class="comp-s" style="fill:#CBD5E1">Quay Khay</text>
+    <!-- Pin block -->
+    <rect x="230" y="764" width="124" height="76" rx="6" fill="#FFFFFF" stroke="#D97706" stroke-width="1.5"/>
+    <text x="292" y="755" class="comp-t">Servo Quay Khay (G26)</text>
+    <text x="344" y="782" class="pin-r">GND</text><circle cx="354" cy="778" r="4" fill="#1E293B"/>
+    <text x="344" y="806" class="pin-r">V+ (5V)</text><circle cx="354" cy="802" r="4" fill="#DC2626"/>
+    <text x="344" y="830" class="pin-r">PWM</text><circle cx="354" cy="826" r="4" fill="#EA580C"/>
+  </g>
+
+  <!-- ===================== CLUSTER 4 COMPONENTS (US_LID + SERVO LID + LEDS) ===================== -->
+  <!-- HC-SR04 (us_lid) -->
+  <g>
+    <rect x="1190" y="330" width="180" height="96" rx="8" fill="#1D4ED8" stroke="#1E3A8A" stroke-width="2"/>
+    <circle cx="1236" cy="372" r="27" fill="#E2E8F0" stroke="#64748B" stroke-width="2"/>
+    <circle cx="1236" cy="372" r="18" fill="#94A3B8"/>
+    <circle cx="1324" cy="372" r="27" fill="#E2E8F0" stroke="#64748B" stroke-width="2"/>
+    <circle cx="1324" cy="372" r="18" fill="#94A3B8"/>
+    <rect x="1268" y="338" width="24" height="10" rx="3" fill="#CBD5E1"/>
+    <text x="1280" y="416" class="comp-t" style="fill:#FFFFFF">HC-SR04 (Mở Nắp)</text>
+    <!-- Pins -->
+    <rect x="1224" y="426" width="112" height="20" rx="3" fill="#FFFFFF" stroke="#94A3B8"/>
+    <text x="1235" y="440" class="pin-c">VCC</text>
+    <text x="1265" y="440" class="pin-c">TRG</text>
+    <text x="1295" y="440" class="pin-c">ECH</text>
+    <text x="1325" y="440" class="pin-c">GND</text>
+  </g>
+
+  <!-- Servo Lid -->
+  <g>
+    <rect x="1164" y="564" width="116" height="76" rx="6" fill="#FFFFFF" stroke="#16A34A" stroke-width="1.5"/>
+    <text x="1288" y="553" class="comp-t">Servo Mở Nắp (G27)</text>
+    <circle cx="1164" cy="578" r="4" fill="#1E293B"/><text x="1174" y="582" class="pin-l">GND</text>
+    <circle cx="1164" cy="602" r="4" fill="#DC2626"/><text x="1174" y="606" class="pin-l">V+ (5V)</text>
+    <circle cx="1164" cy="626" r="4" fill="#16A34A"/><text x="1174" y="630" class="pin-l">PWM</text>
+
+    <rect x="1280" y="558" width="170" height="90" rx="8" fill="#334155" stroke="#0F172A" stroke-width="2"/>
+    <circle cx="1396" cy="603" r="23" fill="#CBD5E1" stroke="#475569" stroke-width="2"/>
+    <rect x="1390" y="546" width="12" height="56" rx="6" fill="#F8FAFC" stroke="#475569" stroke-width="1.6"/>
+    <circle cx="1396" cy="603" r="6" fill="#475569"/>
+    <text x="1328" y="600" class="comp-t" style="fill:#FFFFFF">Servo</text>
+    <text x="1328" y="616" class="comp-s" style="fill:#CBD5E1">Mở Nắp</text>
+  </g>
+
+  <!-- Resistor R1 (330 ohm) + Green LED (OK) -->
+  <g>
+    <rect x="1138" y="738" width="100" height="24" rx="6" fill="#FEF3C7" stroke="#92400E" stroke-width="1.8"/>
+    <rect x="1156" y="738" width="7" height="24" fill="#EA580C"/>
+    <rect x="1172" y="738" width="7" height="24" fill="#EA580C"/>
+    <rect x="1188" y="738" width="7" height="24" fill="#78350F"/>
+    <rect x="1212" y="738" width="6" height="24" fill="#CA8A04"/>
+    <text x="1188" y="731" class="comp-s">R1: 330Ω</text>
+
+    <circle cx="1348" cy="750" r="20" fill="#22C55E" stroke="#15803D" stroke-width="2.2"/>
+    <circle cx="1342" cy="744" r="6" fill="#BBF7D0"/>
+    <text x="1420" y="747" class="comp-t" style="fill:#15803D">LED Xanh</text>
+    <text x="1420" y="763" class="comp-s">OK (Ngăn 3)</text>
+  </g>
+
+  <!-- Resistor R2 (330 ohm) + Red LED (FULL/ERR) -->
+  <g>
+    <rect x="1138" y="834" width="100" height="24" rx="6" fill="#FEF3C7" stroke="#92400E" stroke-width="1.8"/>
+    <rect x="1156" y="834" width="7" height="24" fill="#EA580C"/>
+    <rect x="1172" y="834" width="7" height="24" fill="#EA580C"/>
+    <rect x="1188" y="834" width="7" height="24" fill="#78350F"/>
+    <rect x="1212" y="834" width="6" height="24" fill="#CA8A04"/>
+    <text x="1188" y="827" class="comp-s">R2: 330Ω</text>
+
+    <circle cx="1348" cy="846" r="20" fill="#EF4444" stroke="#B91C1C" stroke-width="2.2"/>
+    <circle cx="1342" cy="840" r="6" fill="#FECACA"/>
+    <text x="1420" y="843" class="comp-t" style="fill:#B91C1C">LED Đỏ</text>
+    <text x="1420" y="859" class="comp-s">FULL / ERR</text>
+  </g>
+
+  <!-- ===================== LEGEND / COLOR KEY ===================== -->
+  <g transform="translate(34, 926)">
+    <rect x="0" y="0" width="1452" height="66" rx="10" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.4"/>
+    <text x="20" y="26" class="leg-t">Chú thích màu dây:</text>
+
+    <line x1="168" y1="22" x2="208" y2="22" stroke="#DC2626" stroke-width="3"/><text x="218" y="26" class="leg-t">Nguồn 5V / 3V3 &amp; LED Đỏ</text>
+    <line x1="415" y1="22" x2="455" y2="22" stroke="#1E293B" stroke-width="3"/><text x="465" y="26" class="leg-t">GND (Chung)</text>
+    <line x1="585" y1="22" x2="625" y2="22" stroke="#2563EB" stroke-width="3"/><text x="635" y="26" class="leg-t">I2C LCD (SDA/SCL)</text>
+    <line x1="795" y1="22" x2="835" y2="22" stroke="#9333EA" stroke-width="3"/><text x="845" y="26" class="leg-t">HX711 (DT/SCK)</text>
+    <line x1="990" y1="22" x2="1030" y2="22" stroke="#EA580C" stroke-width="3"/><text x="1040" y="26" class="leg-t">Servo Quay &amp; Hất</text>
+    <line x1="1195" y1="22" x2="1235" y2="22" stroke="#16A34A" stroke-width="3"/><text x="1245" y="26" class="leg-t">Cụm Mở Nắp &amp; LED Xanh</text>
+
+    <text x="20" y="52" class="comp-s" style="text-anchor:start">Bảng chân GPIO: LCD (SDA:23, SCL:22) • Sonic Đo Đầy (TRIG:19, ECHO:35) • Sonic Mở Nắp (TRIG:21, ECHO:34) • HX711 (DT:32, SCK:33) • Servo (Hất:25, Quay:26, Nắp:27) • LED (Xanh:13, Đỏ:12)</text>
+  </g>
+</svg>

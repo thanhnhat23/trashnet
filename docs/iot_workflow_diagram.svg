@@ -1,0 +1,184 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="940" viewBox="0 0 1440 940">
+  <defs>
+    <style>
+      .title { font: 700 24px "Segoe UI", Arial, sans-serif; fill: #0F172A; }
+      .lane-title { font: 700 15px "Segoe UI", Arial, sans-serif; fill: #0F172A; text-anchor: middle; }
+      .sec-badge { font: 700 12.5px "Segoe UI", Arial, sans-serif; fill: #FFFFFF; }
+      .box-t { font: 700 13.5px "Segoe UI", Arial, sans-serif; fill: #0F172A; text-anchor: middle; }
+      .box-s { font: 400 12px "Segoe UI", Arial, sans-serif; fill: #334155; text-anchor: middle; }
+      .edge-ok { font: 700 11.5px "Segoe UI", Arial, sans-serif; fill: #047857; text-anchor: middle; }
+      .edge-no { font: 700 11.5px "Segoe UI", Arial, sans-serif; fill: #DC2626; text-anchor: middle; }
+      .par-title { font: 700 14px "Segoe UI", Arial, sans-serif; fill: #0F172A; }
+    </style>
+    <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#334155"/>
+    </marker>
+    <marker id="arr-blue" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#2563EB"/>
+    </marker>
+    <marker id="arr-green" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#059669"/>
+    </marker>
+    <marker id="arr-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#DC2626"/>
+    </marker>
+  </defs>
+
+  <!-- Pure White Background -->
+  <rect x="0" y="0" width="1440" height="940" fill="#FFFFFF"/>
+
+  <!-- Header -->
+  <text x="720" y="42" text-anchor="middle" class="title">SƠ ĐỒ LUỒNG HOẠT ĐỘNG HỆ THỐNG IOT — TRASHNET</text>
+
+  <!-- ===================== PHASE 1: BOOT & CONNECT ===================== -->
+  <rect x="36" y="68" width="1368" height="140" rx="12" fill="#F8FAFC" stroke="#94A3B8" stroke-width="1.6"/>
+  <rect x="36" y="68" width="295" height="28" rx="8" fill="#1E293B"/>
+  <text x="50" y="87" class="sec-badge">1. KHỞI ĐỘNG &amp; KẾT NỐI MẠNG</text>
+
+  <rect x="64" y="118" width="168" height="58" rx="29" fill="#EFF6FF" stroke="#2563EB" stroke-width="2"/>
+  <text x="148" y="152" class="box-t">Bật nguồn ESP32</text>
+
+  <polygon points="360,104 446,147 360,190 274,147" fill="#FFFBEB" stroke="#D97706" stroke-width="2"/>
+  <text x="360" y="152" class="box-t">Có Wi-Fi?</text>
+
+  <rect x="515" y="102" width="235" height="42" rx="8" fill="#ECFDF5" stroke="#059669" stroke-width="1.8"/>
+  <text x="632" y="128" class="box-t" style="fill:#065F46">Kết nối Wi-Fi &amp; Báo Server</text>
+
+  <rect x="515" y="154" width="235" height="42" rx="8" fill="#FEF2F2" stroke="#DC2626" stroke-width="1.6"/>
+  <text x="632" y="180" class="box-t" style="fill:#991B1B">Mở SoftAP cấu hình Wi-Fi</text>
+
+  <rect x="815" y="114" width="255" height="62" rx="8" fill="#EFF6FF" stroke="#2563EB" stroke-width="1.8"/>
+  <text x="942" y="141" class="box-t">Server đồng bộ cấu hình</text>
+  <text x="942" y="160" class="box-s">Khôi phục thông số Calib</text>
+
+  <rect x="1135" y="114" width="245" height="62" rx="10" fill="#ECFDF5" stroke="#059669" stroke-width="2"/>
+  <text x="1257" y="141" class="box-t" style="fill:#065F46">Sẵn sàng hoạt động</text>
+  <text x="1257" y="160" class="box-s">LCD: Welcome • LED Xanh</text>
+
+  <line x1="232" y1="147" x2="272" y2="147" stroke="#334155" stroke-width="1.8" marker-end="url(#arr)"/>
+  <path d="M 446 136 L 478 136 L 478 123 L 513 123" fill="none" stroke="#059669" stroke-width="1.8" marker-end="url(#arr-green)"/>
+  <text x="480" y="115" class="edge-ok">Có</text>
+  <path d="M 446 158 L 478 158 L 478 175 L 513 175" fill="none" stroke="#DC2626" stroke-width="1.8" marker-end="url(#arr-red)"/>
+  <text x="480" y="192" class="edge-no">Chưa</text>
+  <line x1="750" y1="123" x2="813" y2="138" stroke="#334155" stroke-width="1.8" marker-end="url(#arr)"/>
+  <line x1="1070" y1="145" x2="1133" y2="145" stroke="#059669" stroke-width="1.8" marker-end="url(#arr-green)"/>
+
+  <!-- ===================== PHASE 2: MAIN SORTING FLOW ===================== -->
+  <rect x="36" y="228" width="1368" height="456" rx="12" fill="#FFFFFF" stroke="#94A3B8" stroke-width="1.6"/>
+  <rect x="36" y="228" width="330" height="28" rx="8" fill="#2563EB"/>
+  <text x="50" y="247" class="sec-badge">2. LUỒNG PHÂN LOẠI RÁC TỰ ĐỘNG</text>
+
+  <!-- 4 Swimlanes -->
+  <rect x="52" y="268" width="314" height="400" rx="8" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.2"/>
+  <rect x="52" y="268" width="314" height="40" rx="8" fill="#DBEAFE" stroke="#93C5FD" stroke-width="1.2"/>
+  <text x="209" y="294" class="lane-title">1. Người dùng &amp; Giao diện</text>
+
+  <rect x="382" y="268" width="298" height="400" rx="8" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.2"/>
+  <rect x="382" y="268" width="298" height="40" rx="8" fill="#D1FAE5" stroke="#6EE7B7" stroke-width="1.2"/>
+  <text x="531" y="294" class="lane-title">2. ESP32-CAM</text>
+
+  <rect x="696" y="268" width="336" height="400" rx="8" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.2"/>
+  <rect x="696" y="268" width="336" height="40" rx="8" fill="#FEF3C7" stroke="#FCD34D" stroke-width="1.2"/>
+  <text x="864" y="294" class="lane-title">3. AI Server</text>
+
+  <rect x="1048" y="268" width="340" height="400" rx="8" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.2"/>
+  <rect x="1048" y="268" width="340" height="40" rx="8" fill="#EDE9FE" stroke="#C4B5FD" stroke-width="1.2"/>
+  <text x="1218" y="294" class="lane-title">4. ESP32-Actuator</text>
+
+  <!-- Step 1 -->
+  <rect x="78" y="334" width="262" height="58" rx="8" fill="#FFFFFF" stroke="#2563EB" stroke-width="1.8"/>
+  <text x="209" y="368" class="box-t">B1. Đặt rác lên khay</text>
+
+  <!-- Step 2 -->
+  <rect x="406" y="334" width="250" height="58" rx="8" fill="#FFFFFF" stroke="#059669" stroke-width="1.8"/>
+  <text x="531" y="368" class="box-t">B2. Chụp ảnh gửi Server</text>
+
+  <!-- Step 3 -->
+  <rect x="720" y="334" width="288" height="68" rx="8" fill="#FFFFFF" stroke="#D97706" stroke-width="1.8"/>
+  <text x="864" y="362" class="box-t">B3. AI nhận diện loại rác</text>
+  <text x="864" y="383" class="box-s">Giấy • Thủy tinh • Rác khác • Nhựa</text>
+
+  <!-- Step 4 -->
+  <rect x="720" y="438" width="288" height="58" rx="8" fill="#FFFFFF" stroke="#D97706" stroke-width="1.8"/>
+  <text x="864" y="472" class="box-t">B4. Gửi lệnh phân loại ngăn 1–4</text>
+
+  <!-- Step 5 -->
+  <rect x="1072" y="334" width="292" height="68" rx="8" fill="#FFFFFF" stroke="#7C3AED" stroke-width="1.8"/>
+  <text x="1218" y="362" class="box-t">B5. Hiện LCD &amp; Xoay mâm</text>
+  <text x="1218" y="383" class="box-s">Xoay đến ngăn đích &amp; mở nắp</text>
+
+  <!-- Step 6 -->
+  <rect x="1072" y="438" width="292" height="72" rx="8" fill="#FFFFFF" stroke="#7C3AED" stroke-width="1.8"/>
+  <text x="1218" y="468" class="box-t">B6. Hất rác, Cân &amp; Đo đầy</text>
+  <text x="1218" y="489" class="box-s">Hất rác -&gt; Cân HX711 -&gt; Đóng nắp</text>
+
+  <!-- Step 7 -->
+  <rect x="1072" y="548" width="292" height="66" rx="8" fill="#ECFDF5" stroke="#059669" stroke-width="1.8"/>
+  <text x="1218" y="576" class="box-t" style="fill:#065F46">B7. Quay về Home &amp; Trả kết quả</text>
+  <text x="1218" y="596" class="box-s">Sau 5s LCD trở về "Welcome"</text>
+
+  <!-- Step 8 -->
+  <rect x="720" y="548" width="288" height="66" rx="8" fill="#FFFFFF" stroke="#D97706" stroke-width="1.8"/>
+  <text x="864" y="586" class="box-t">B8. Lưu lịch sử &amp; Đồng bộ</text>
+
+  <!-- Step 9 -->
+  <rect x="78" y="548" width="262" height="66" rx="8" fill="#EFF6FF" stroke="#2563EB" stroke-width="1.8"/>
+  <text x="209" y="586" class="box-t" style="fill:#1E40AF">B9. Cập nhật Dashboard</text>
+
+  <!-- Arrows Phase 2 -->
+  <line x1="340" y1="363" x2="404" y2="363" stroke="#2563EB" stroke-width="2" marker-end="url(#arr-blue)"/>
+  <line x1="656" y1="363" x2="718" y2="363" stroke="#059669" stroke-width="2" marker-end="url(#arr-green)"/>
+  <line x1="864" y1="402" x2="864" y2="436" stroke="#334155" stroke-width="2" marker-end="url(#arr)"/>
+  <path d="M 1008 467 L 1034 467 L 1034 368 L 1070 368" fill="none" stroke="#2563EB" stroke-width="2" marker-end="url(#arr-blue)"/>
+  <line x1="1218" y1="402" x2="1218" y2="436" stroke="#334155" stroke-width="2" marker-end="url(#arr)"/>
+  <line x1="1218" y1="510" x2="1218" y2="546" stroke="#334155" stroke-width="2" marker-end="url(#arr)"/>
+  <line x1="1072" y1="581" x2="1010" y2="581" stroke="#059669" stroke-width="2" marker-end="url(#arr-green)"/>
+  <line x1="720" y1="581" x2="342" y2="581" stroke="#2563EB" stroke-width="2" marker-end="url(#arr-blue)"/>
+
+  <!-- ===================== PHASE 3: PARALLEL SENSOR TASKS ===================== -->
+  <rect x="36" y="706" width="1368" height="206" rx="12" fill="#F8FAFC" stroke="#94A3B8" stroke-width="1.6"/>
+  <rect x="36" y="706" width="380" height="28" rx="8" fill="#7C3AED"/>
+  <text x="50" y="725" class="sec-badge">3. LUỒNG CẢM BIẾN CHẠY SONG SONG</text>
+
+  <!-- Parallel A: Auto Lid -->
+  <rect x="56" y="750" width="650" height="142" rx="10" fill="#FFFFFF" stroke="#059669" stroke-width="1.8"/>
+  <rect x="56" y="750" width="650" height="34" rx="10" fill="#ECFDF5" stroke="#059669" stroke-width="1.2"/>
+  <text x="74" y="772" class="par-title" style="fill:#065F46">Luồng A — Mở nắp tự động</text>
+
+  <rect x="76" y="806" width="134" height="58" rx="8" fill="#F8FAFC" stroke="#059669" stroke-width="1.5"/>
+  <text x="143" y="840" class="box-t">Đọc siêu âm CB2</text>
+
+  <rect x="234" y="806" width="134" height="58" rx="8" fill="#FFFBEB" stroke="#D97706" stroke-width="1.5"/>
+  <text x="301" y="840" class="box-t">Phát hiện tay</text>
+
+  <rect x="392" y="806" width="134" height="58" rx="8" fill="#ECFDF5" stroke="#059669" stroke-width="1.5"/>
+  <text x="459" y="840" class="box-t">Mở nắp ngăn 3</text>
+
+  <rect x="550" y="806" width="136" height="58" rx="8" fill="#EFF6FF" stroke="#2563EB" stroke-width="1.5"/>
+  <text x="618" y="840" class="box-t">Đóng nắp &amp; Đo CB1</text>
+
+  <line x1="210" y1="835" x2="232" y2="835" stroke="#334155" stroke-width="1.6" marker-end="url(#arr)"/>
+  <line x1="368" y1="835" x2="390" y2="835" stroke="#059669" stroke-width="1.6" marker-end="url(#arr-green)"/>
+  <line x1="526" y1="835" x2="548" y2="835" stroke="#334155" stroke-width="1.6" marker-end="url(#arr)"/>
+
+  <!-- Parallel B: Scale & Full -->
+  <rect x="730" y="750" width="654" height="142" rx="10" fill="#FFFFFF" stroke="#DC2626" stroke-width="1.8"/>
+  <rect x="730" y="750" width="654" height="34" rx="10" fill="#FEF2F2" stroke="#DC2626" stroke-width="1.2"/>
+  <text x="748" y="772" class="par-title" style="fill:#991B1B">Luồng B — Cân nặng &amp; Báo đầy thùng</text>
+
+  <rect x="750" y="794" width="280" height="40" rx="8" fill="#F5F3FF" stroke="#7C3AED" stroke-width="1.5"/>
+  <text x="890" y="819" class="box-t">Đọc HX711 -&gt; Hiện cân nặng LCD</text>
+
+  <rect x="1066" y="794" width="298" height="40" rx="8" fill="#FEF2F2" stroke="#DC2626" stroke-width="1.5"/>
+  <text x="1215" y="819" class="box-t" style="fill:#991B1B">Vượt ngưỡng cân -&gt; Báo đầy ngăn 2</text>
+
+  <line x1="1030" y1="814" x2="1064" y2="814" stroke="#DC2626" stroke-width="1.6" marker-end="url(#arr-red)"/>
+
+  <rect x="750" y="844" width="280" height="40" rx="8" fill="#EFF6FF" stroke="#2563EB" stroke-width="1.5"/>
+  <text x="890" y="869" class="box-t">Đọc siêu âm CB1 -&gt; LED Xanh</text>
+
+  <rect x="1066" y="844" width="298" height="40" rx="8" fill="#FEF2F2" stroke="#DC2626" stroke-width="1.5"/>
+  <text x="1215" y="869" class="box-t" style="fill:#991B1B">Đầy thùng -&gt; Bật LED Đỏ &amp; Báo LCD</text>
+
+  <line x1="1030" y1="864" x2="1064" y2="864" stroke="#DC2626" stroke-width="1.6" marker-end="url(#arr-red)"/>
+</svg>
