@@ -6,10 +6,27 @@ from pathlib import Path
 from typing import Optional
 
 from fastapi import FastAPI
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.staticfiles import StaticFiles
 
 from api import actuator, camera, devices, history, sort, system
 from services.container import Container
+
+class SafeGZipMiddleware:
+    """Compress JSON/HTML/CSS/JS while leaving SSE and MJPEG streams completely unbuffered."""
+
+    SKIP_PATHS = ("/api/v1/events", "/api/v1/camera/stream")
+
+    def __init__(self, app, minimum_size: int = 500):
+        self.app = app
+        self.gzip = GZipMiddleware(app, minimum_size=minimum_size)
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] == "http" and scope.get("path") in self.SKIP_PATHS:
+            await self.app(scope, receive, send)
+            return
+        await self.gzip(scope, receive, send)
+
 
 class NoCacheStatic(StaticFiles):
     """The UI is tiny and changes often: never let the browser keep an old copy of the JS/CSS."""
@@ -34,6 +51,7 @@ def create_app(container: Optional[Container] = None, network: bool = True,
         await c.stop()
 
     app = FastAPI(title="TrashNet", version="1.0", lifespan=lifespan)
+    app.add_middleware(SafeGZipMiddleware, minimum_size=500)
     app.state.tn = c
     for module in (sort, devices, actuator, camera, history, system):
         app.include_router(module.router, prefix="/api/v1")

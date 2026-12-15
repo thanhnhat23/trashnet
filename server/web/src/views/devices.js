@@ -119,7 +119,7 @@ export function mount(root) {
   /* ---- load cell card: live weight, tare, calibration with a known mass, price per kg ---- */
   const scaleBox = h('div', { class: 'panel' });
   let price = 2000, calGrams = 500, scaleKey = '';
-  api.get('/settings').then((s) => { price = (s.price_per_kg || {}).glass ?? 2000; renderScale(true); }).catch(() => {});
+  api.get('/settings').then((s) => { price = (s.price_per_kg || {}).ewaste ?? (s.price_per_kg || {}).glass ?? 2000; renderScale(true); }).catch(() => {});
 
   const scaleCall = (path, body, ok) => async () => {
     try { await api.post(path, body); toast(ok); } catch (e) { toast(e.message); }
@@ -138,7 +138,7 @@ export function mount(root) {
     const priceInput = Stepper({ value: price, step: 500, min: 0, max: 1000000, onChange: (v) => { price = v; } });
     const calInput = Stepper({ value: calGrams, step: 50, min: 10, max: 5000, onChange: (v) => { calGrams = v; } });
     scaleBox.replaceChildren(
-      h('h3', {}, 'Cân (thùng 2) ', Tip('Load cell 5 kg + HX711 đặt dưới thùng 2. Chỉ rác thủy tinh được cân và quy ra tiền.')),
+      h('h3', {}, 'Cân (thùng 2) ', Tip('Load cell 5 kg + HX711 đặt dưới thùng 2. Rác Pin & Điện tử được cân và quy ra tiền.')),
       a.scale_ok ? h('div', { class: 'scale-read' },
         h('b', { class: 'mono' }, fmtGrams(w)), h('span', { class: 'muted' }, a.scale_stable ? ' · ổn định' : ' · đang dao động'),
         h('div', { class: 'bar' }, h('i', { style: { width: `${pct}%`, background: 'var(--accent, #2f7d5b)' } })),
@@ -149,10 +149,10 @@ export function mount(root) {
       h('label', { class: 'field' }, 'Khối lượng mẫu (g)', calInput,
         Tip('Đặt vật mẫu đã biết khối lượng (ví dụ chai nước 500 g) lên khay thùng 2 rồi bấm Hiệu chuẩn.')),
       h('div', { class: 'btn-line' }, h('button', { onClick: () => scaleCall('/actuator/scale/cal', { grams: calGrams }, 'Đã hiệu chuẩn')() }, 'Hiệu chuẩn')),
-      h('label', { class: 'field' }, 'Giá thủy tinh (đ/kg)', priceInput,
+      h('label', { class: 'field' }, 'Giá Pin & Điện tử (đ/kg)', priceInput,
         Tip('Số tiền quy đổi = khối lượng × giá. Loại rác khác để 0 đ.')),
       h('div', { class: 'btn-line' }, h('button', { onClick: async () => {
-        try { await api.patch('/settings', { values: { price_per_kg: { glass: price } } }); toast('Đã lưu giá'); } catch (e) { toast(e.message); }
+        try { await api.patch('/settings', { values: { price_per_kg: { ewaste: price } } }); toast('Đã lưu giá'); } catch (e) { toast(e.message); }
       } }, 'Lưu giá')));
   }
 

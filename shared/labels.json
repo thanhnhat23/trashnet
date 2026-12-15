@@ -1,5 +1,5 @@
 {
-  "version": 1,
+  "version": 2,
   "bins": [
     {
       "id": "paper",
@@ -7,15 +7,15 @@
       "name_vi": "Giấy",
       "name_en": "Paper",
       "color": "#2563eb",
-      "tips": "Giấy báo, sách vở, hộp bìa, cốc giấy sạch. Giữ khô ráo."
+      "tips": "Giấy báo, sách vở, hộp giấy, cốc giấy sạch. Giữ khô ráo."
     },
     {
-      "id": "glass",
+      "id": "ewaste",
       "bin": 2,
-      "name_vi": "Thủy tinh",
-      "name_en": "Glass",
+      "name_vi": "Pin & Điện tử",
+      "name_en": "Battery & Electronic",
       "color": "#0891b2",
-      "tips": "Chai lọ, hũ thủy tinh. Rửa sạch cặn, tránh làm vỡ."
+      "tips": "Pin các loại, chip, RAM, bo mạch IoT và linh kiện điện tử hỏng."
     },
     {
       "id": "other",
@@ -23,7 +23,7 @@
       "name_vi": "Rác khác",
       "name_en": "Other",
       "color": "#d97706",
-      "tips": "Kim loại, pin, rác hữu cơ và rác không tái chế khác."
+      "tips": "Thủy tinh, khẩu trang, kim loại và các loại rác thải sinh hoạt khác."
     },
     {
       "id": "plastic",

@@ -13,15 +13,15 @@ from pathlib import Path
 
 from ultralytics import YOLO
 
-CLASSES = ["Battery", "Bio", "Glass", "Mask", "Metal", "Paper", "Plastic"]
+CLASSES = ["Battery", "Electronic", "Glass", "Mask", "Metal", "Paper", "Plastic"]
 FOLDER_TO_ID = {name.lower(): idx for idx, name in enumerate(CLASSES)}
 IMG_EXTS = {".jpg", ".jpeg", ".png", ".bmp", ".webp"}
 
 
 def main() -> None:
     p = argparse.ArgumentParser(description="Auto-label ESP32-CAM raw class folders into YOLO HBB format.")
-    p.add_argument("--src", type=Path, default=Path("data/esp32_raw_data"), help="Root folder containing per-class subdirs")
-    p.add_argument("--out", type=Path, default=Path("data/detect_ov2640/autolabel"), help="Output folder (images/, labels/, classes.txt)")
+    p.add_argument("--src", type=Path, default=Path("data/dataset/raw"), help="Root folder containing per-class subdirs")
+    p.add_argument("--out", type=Path, default=Path("data/dataset/labeled"), help="Output folder (images/, labels/, classes.txt)")
     p.add_argument("--weights", type=Path, default=Path("yolo_detect_new/weights/best.pt"), help="YOLO detection weights")
     p.add_argument("--conf", type=float, default=0.20, help="Confidence threshold (lower catches faint objects on white tray)")
     p.add_argument("--iou", type=float, default=0.50, help="NMS IoU threshold")

@@ -1,4 +1,4 @@
-import { h } from './dom.js';
+import { h, svgIcon } from './dom.js';
 import { store } from '../state/store.js';
 
 export function StatusDot(kind, text) {
@@ -32,7 +32,10 @@ function dispatchLine(r, sort) {
     done: `Đã hất vào ngăn ${r.bin} · ${(d.ms / 1000).toFixed(1)} s`, timeout: 'Actuator không phản hồi',
     busy: 'Actuator đang bận', bin_full: `Ngăn ${r.bin} đầy, chưa hất`, error: 'Lỗi actuator',
   }[d.state] || d.state;
-  return h('div', { class: `disp ${d.state === 'done' ? 'ok' : 'bad'}` }, d.state === 'done' ? '✓ ' : '! ', text);
+  const glyph = d.state === 'done'
+    ? svgIcon('M20 6L9 17l-5-5', 'svg-ic sm', '0 0 24 24', '2')
+    : svgIcon('M12 8v5M12 16.5h.01M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z', 'svg-ic sm', '0 0 24 24', '2');
+  return h('div', { class: `disp ${d.state === 'done' ? 'ok' : 'bad'}` }, glyph, text);
 }
 
 /** Result: winner + confidence, how far ahead of the runner-up, and the model's score for every bin. */
@@ -124,20 +127,6 @@ export function DeviceRow(d, name) {
     h('i', { class: `dot ${d?.online ? 'ok' : 'bad'}` }),
     h('div', { class: 'grow' }, h('div', { class: 'dev-name' }, name),
       h('div', { class: 'muted mono small0' }, d?.url ? d.url.replace(/^https?:\/\//, '') : 'chưa tìm thấy')));
-}
-
-export function HistoryItem(rec, onDelete) {
-  const b = store.bin(rec.label);
-  const when = new Date(rec.ts * 1000).toLocaleString('vi-VN');
-  return h('figure', {},
-    rec.thumb ? h('img', { src: rec.thumb, loading: 'lazy', alt: rec.label }) : h('img', { alt: '' }),
-    h('figcaption', {},
-      h('div', { style: { color: b.color, fontWeight: 600 } }, `${b.name_vi || rec.label} · ${Math.round(rec.confidence * 100)}%`),
-      rec.item ? h('div', { class: 'muted', style: { fontSize: 'var(--fs-xs)' } }, `${rec.item} ${Math.round((rec.item_conf || 0) * 100)}%`) : null,
-      h('div', { class: 'muted', style: { fontSize: 'var(--fs-xs)' } }, when, rec.uncertain ? ' · không chắc' : ''),
-      rec.weight_g != null ? h('div', { style: { fontSize: 'var(--fs-xs)' } }, fmtGrams(rec.weight_g),
-        rec.price_vnd ? ` · ${fmtVnd(rec.price_vnd)}` : '') : null,
-      h('button', { onClick: () => onDelete(rec.id), style: { marginTop: '4px' } }, 'Xóa')));
 }
 
 const NS = 'http://www.w3.org/2000/svg';

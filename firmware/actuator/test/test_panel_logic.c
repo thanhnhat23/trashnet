@@ -51,7 +51,7 @@ int main(void) {
     assert(o.green == LED_BLINK && o.red == LED_OFF);
 
     /* sort jobs: top line shows bin 1..4, bottom line stays fixed on live weight */
-    const char *names[5] = {"", "Giay -> Ngan 1", "Thuy tinh->Ngan2", "Rac khac->Ngan 3", "Nhua -> Ngan 4"};
+    const char *names[5] = {"", "Giay -> Ngan 1", "Pin/DT -> Ngan 2", "Rac khac->Ngan 3", "Nhua -> Ngan 4"};
     for (int b = 1; b <= 4; b++) {
         in = base(); in.msg.mode = PM_SORT; in.msg.bin = b; in.weight_g10 = 1249;   /* 124.9 g -> 125 g */
         o = run(&in);
@@ -61,7 +61,7 @@ int main(void) {
     in = base(); in.msg.mode = PM_SORT; in.msg.bin = 2; in.weight_g10 = 50000;     /* 5000 g fits 16 cols */
     in.msg.done_ms = in.now_ms - 1000;                   /* stays on bin name for 5 s, then back to Welcome */
     o = run(&in);
-    assert(is(&o, 0, "Thuy tinh->Ngan2") && is(&o, 1, "Can nang: 5000 g"));
+    assert(is(&o, 0, "Pin/DT -> Ngan 2") && is(&o, 1, "Can nang: 5000 g"));
     in.now_ms = in.msg.done_ms + PANEL_HOLD_DONE_MS;
     o = run(&in);
     assert(is(&o, 0, "Welcome") && is(&o, 1, "Can nang: 5000 g"));

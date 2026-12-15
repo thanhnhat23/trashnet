@@ -35,8 +35,8 @@ DEFAULTS = {
     # active-learning pool: uncertain frames are saved for the next training round
     "al_pool": True,
     "al_pool_margin": 0.15,       # also save when the top-2 raw classes are closer than this
-    # VND per kg for each bin; only bins with a scale (default: glass in bin 2) get a weight and a price.
-    "price_per_kg": {"paper": 0, "glass": 2000, "other": 0, "plastic": 0},
+    # VND per kg for each bin; only bins with a scale (default: ewaste in bin 2) get a weight and a price.
+    "price_per_kg": {"paper": 0, "ewaste": 2000, "glass": 2000, "other": 0, "plastic": 0},
 }
 
 

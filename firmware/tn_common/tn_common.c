@@ -12,6 +12,7 @@
 #include "esp_log.h"
 #include "esp_mac.h"
 #include "esp_netif.h"
+#include "esp_now.h"
 #include "esp_ota_ops.h"
 #include "esp_system.h"
 #include "esp_timer.h"
@@ -45,6 +46,19 @@ static int g_retry;
 static httpd_handle_t g_prov;
 static bool g_prov_only;
 static bool g_dns_started;
+static bool g_espnow_ready;
+static volatile bool g_sync_pending;
+
+/* ESP-NOW Wi-Fi sync packet (235 bytes <= 250-byte ESP-NOW limit). */
+typedef struct __attribute__((packed)) {
+    char magic[8];    /* "TNWIFI1" */
+    char ssid[33];
+    char pass[65];
+    char server[96];
+    char key[33];
+} tn_espnow_wifi_t;
+static tn_espnow_wifi_t g_sync_pkt;
+static const uint8_t BCAST_MAC[6] = {0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF};
 
 /* ---------- NVS ---------- */
 esp_err_t tn_nvs_get_str(const char *key, char *out, size_t cap) {
@@ -134,23 +148,145 @@ esp_err_t tn_ota_handler(httpd_req_t *req) {
     return ESP_OK;
 }
 
-/* ---------- Provisioning (SoftAP) ---------- */
+/* ---------- Provisioning (SoftAP + ESP-NOW sync) ---------- */
+static void espnow_apply_task(void *arg) {
+    tn_espnow_wifi_t p = g_sync_pkt;
+    p.ssid[sizeof p.ssid - 1] = 0;
+    p.pass[sizeof p.pass - 1] = 0;
+    p.server[sizeof p.server - 1] = 0;
+    p.key[sizeof p.key - 1] = 0;
+    tn_nvs_set_str("ssid", p.ssid);
+    tn_nvs_set_str("pass", p.pass);
+    if (p.server[0]) tn_nvs_set_str("server", p.server);
+    if (p.key[0]) tn_nvs_set_str("key", p.key);
+    ESP_LOGW(TAG, "ESP-NOW synced Wi-Fi '%s' from sibling board -> rebooting", p.ssid);
+    vTaskDelay(pdMS_TO_TICKS(300));
+    esp_restart();
+}
+
+static void on_espnow_recv(const esp_now_recv_info_t *info, const uint8_t *data, int len) {
+    (void)info;
+    if (g_sync_pending || len != (int)sizeof(tn_espnow_wifi_t)) return;
+    const tn_espnow_wifi_t *p = (const tn_espnow_wifi_t *)data;
+    if (memcmp(p->magic, "TNWIFI1", 8) != 0 || !p->ssid[0]) return;
+    g_sync_pending = true;
+    memcpy(&g_sync_pkt, p, sizeof g_sync_pkt);
+    xTaskCreate(espnow_apply_task, "tn_esync", 3072, NULL, 4, NULL);
+}
+
+static void espnow_sync_init(wifi_interface_t ifidx) {
+    if (!g_espnow_ready) {
+        if (esp_now_init() != ESP_OK) return;
+        esp_now_register_recv_cb(on_espnow_recv);
+        g_espnow_ready = true;
+    }
+    if (!esp_now_is_peer_exist(BCAST_MAC)) {
+        esp_now_peer_info_t peer = {0};
+        memcpy(peer.peer_addr, BCAST_MAC, 6);
+        peer.ifidx = ifidx;
+        peer.channel = 0;
+        peer.encrypt = false;
+        esp_now_add_peer(&peer);
+    } else {
+        esp_now_peer_info_t peer = {0};
+        memcpy(peer.peer_addr, BCAST_MAC, 6);
+        peer.ifidx = ifidx;
+        peer.channel = 0;
+        peer.encrypt = false;
+        esp_now_mod_peer(&peer);
+    }
+    ESP_LOGI(TAG, "ESP-NOW Wi-Fi sync listening (if=%d)", (int)ifidx);
+}
+
+static void espnow_broadcast_wifi(const char *ssid, const char *pass, const char *server, const char *key) {
+    if (!ssid || !ssid[0]) return;
+    wifi_mode_t mode = WIFI_MODE_NULL;
+    esp_wifi_get_mode(&mode);
+    wifi_interface_t ifidx = (mode == WIFI_MODE_AP || mode == WIFI_MODE_APSTA) ? WIFI_IF_AP : WIFI_IF_STA;
+    espnow_sync_init(ifidx);
+    if (!g_espnow_ready) return;
+    tn_espnow_wifi_t pkt = {0};
+    memcpy(pkt.magic, "TNWIFI1", 8);
+    strlcpy(pkt.ssid, ssid, sizeof pkt.ssid);
+    if (pass) strlcpy(pkt.pass, pass, sizeof pkt.pass);
+    if (server) strlcpy(pkt.server, server, sizeof pkt.server);
+    if (key) strlcpy(pkt.key, key, sizeof pkt.key);
+    /* Sweep channels 1..13 so the sibling board receives it whether in SoftAP (ch 1) or STA (any router channel). */
+    for (uint8_t ch = 1; ch <= 13; ch++) {
+        esp_wifi_set_channel(ch, WIFI_SECOND_CHAN_NONE);
+        esp_now_send(BCAST_MAC, (const uint8_t *)&pkt, sizeof pkt);
+        vTaskDelay(pdMS_TO_TICKS(15));
+        esp_now_send(BCAST_MAC, (const uint8_t *)&pkt, sizeof pkt);
+        vTaskDelay(pdMS_TO_TICKS(15));
+    }
+    ESP_LOGI(TAG, "ESP-NOW broadcast Wi-Fi '%s' across ch 1..13", pkt.ssid);
+}
+
+static const char *primary_wifi_ssid(char saved[static 33]) {
+    if (DEFAULT_WIFI_SSID[0]) return DEFAULT_WIFI_SSID;
+    return tn_nvs_get_str("ssid", saved, 33) == ESP_OK && saved[0] ? saved : NULL;
+}
+
+static esp_err_t wifi_get(httpd_req_t *req) {
+    char saved[33];
+    const char *ssid = primary_wifi_ssid(saved);
+    httpd_resp_set_hdr(req, "Cache-Control", "no-store");
+    if (!ssid) return tn_send_json(req, "null");
+    cJSON *name = cJSON_CreateString(ssid);
+    char *json = name ? cJSON_PrintUnformatted(name) : NULL;
+    cJSON_Delete(name);
+    if (!json) return tn_send_err(req, "500 Internal Server Error", "memory");
+    esp_err_t err = tn_send_json(req, json);
+    free(json);
+    return err;
+}
+
 static esp_err_t wifi_post(httpd_req_t *req) {
     char body[448];
     if (tn_read_body(req, body, sizeof body) <= 0) return tn_send_err(req, "400 Bad Request", "body");
     cJSON *j = cJSON_Parse(body);
-    const cJSON *ssid = j ? cJSON_GetObjectItem(j, "ssid") : NULL;
-    if (!cJSON_IsString(ssid) || !ssid->valuestring[0]) { cJSON_Delete(j); return tn_send_err(req, "400 Bad Request", "ssid"); }
-    const cJSON *pass = cJSON_GetObjectItem(j, "pass"), *key = cJSON_GetObjectItem(j, "key"), *srv = cJSON_GetObjectItem(j, "server");
-    tn_nvs_set_str("ssid", ssid->valuestring);
-    tn_nvs_set_str("pass", cJSON_IsString(pass) ? pass->valuestring : "");
-    tn_nvs_set_str("key", cJSON_IsString(key) && key->valuestring[0] ? key->valuestring : NULL);
-    tn_nvs_set_str("server", cJSON_IsString(srv) && srv->valuestring[0] ? srv->valuestring : NULL);
-    cJSON_Delete(j);
+    char sync_ssid[33] = {0}, sync_pass[65] = {0}, sync_srv[96] = {0}, sync_key[33] = {0};
+    if (cJSON_IsTrue(cJSON_GetObjectItem(j, "primary"))) {
+        cJSON_Delete(j);
+        char saved[33];
+        const char *pssid = primary_wifi_ssid(saved);
+        if (!pssid) return tn_send_err(req, "400 Bad Request", "no_primary_wifi");
+        strlcpy(sync_ssid, pssid, sizeof sync_ssid);
+        if (DEFAULT_WIFI_SSID[0]) {
+            strlcpy(sync_pass, DEFAULT_WIFI_PASS, sizeof sync_pass);
+            /* With no saved SSID, startup loads the firmware's default network. */
+            esp_err_t err = tn_nvs_set_str("ssid", NULL);
+            if (err != ESP_OK && err != ESP_ERR_NVS_NOT_FOUND) {
+                return tn_send_err(req, "500 Internal Server Error", "wifi_save");
+            }
+        } else {
+            tn_nvs_get_str("pass", sync_pass, sizeof sync_pass);
+        }
+    } else {
+        const cJSON *ssid = cJSON_GetObjectItem(j, "ssid");
+        if (!cJSON_IsString(ssid) || !ssid->valuestring[0]) {
+            cJSON_Delete(j);
+            return tn_send_err(req, "400 Bad Request", "ssid");
+        }
+        const cJSON *pass = cJSON_GetObjectItem(j, "pass"), *key = cJSON_GetObjectItem(j, "key"), *srv = cJSON_GetObjectItem(j, "server");
+        const char *p = cJSON_IsString(pass) ? pass->valuestring : "";
+        const char *k = cJSON_IsString(key) && key->valuestring[0] ? key->valuestring : NULL;
+        const char *s = cJSON_IsString(srv) && srv->valuestring[0] ? srv->valuestring : NULL;
+        tn_nvs_set_str("ssid", ssid->valuestring);
+        tn_nvs_set_str("pass", p);
+        tn_nvs_set_str("key", k);
+        tn_nvs_set_str("server", s);
+        strlcpy(sync_ssid, ssid->valuestring, sizeof sync_ssid);
+        strlcpy(sync_pass, p, sizeof sync_pass);
+        if (s) strlcpy(sync_srv, s, sizeof sync_srv);
+        if (k) strlcpy(sync_key, k, sizeof sync_key);
+        cJSON_Delete(j);
+    }
     char out[64];
     snprintf(out, sizeof out, "{\"ok\":true,\"id\":\"%s\"}", g_id);
     tn_send_json(req, out);
-    vTaskDelay(pdMS_TO_TICKS(800));
+    espnow_broadcast_wifi(sync_ssid, sync_pass, sync_srv, sync_key);
+    vTaskDelay(pdMS_TO_TICKS(400));
     esp_restart();
     return ESP_OK;
 }
@@ -172,10 +308,11 @@ static esp_err_t prov_info_get(httpd_req_t *req) {
     return tn_send_json(req, b);
 }
 
-/* ---- provisioning web page: GET / (page), GET /scan (nearby networks), POST /wifi (save) ---- */
+/* ---- provisioning page and nearby network scan ---- */
 static esp_err_t prov_page_get(httpd_req_t *req) {
     httpd_resp_set_type(req, "text/html; charset=utf-8");
     httpd_resp_set_hdr(req, "Cache-Control", "no-store");
+    httpd_resp_set_hdr(req, "Connection", "close");
     return httpd_resp_send(req, PROV_PAGE, sizeof PROV_PAGE - 1);
 }
 
@@ -217,6 +354,7 @@ static esp_err_t prov_scan_get(httpd_req_t *req) {
 static esp_err_t prov_redirect(httpd_req_t *req, httpd_err_code_t err) {
     httpd_resp_set_status(req, "302 Found");
     httpd_resp_set_hdr(req, "Location", "http://192.168.4.1/");
+    httpd_resp_set_hdr(req, "Connection", "close");
     httpd_resp_set_type(req, "text/html; charset=utf-8");
     static const char rdr[] = "<!DOCTYPE html><html><head><meta http-equiv=\"refresh\" content=\"0;url=http://192.168.4.1/\"></head><body>Redirecting to <a href=\"http://192.168.4.1/\">TrashNet WiFi Setup</a>...</body></html>";
     return httpd_resp_send(req, rdr, sizeof(rdr) - 1);
@@ -255,9 +393,11 @@ static void dns_task(void *arg) {
 
 void tn_prov_register_routes(httpd_handle_t server) {
     if (!server) return;
+    httpd_uri_t wifi = {.uri = "/wifi", .method = HTTP_GET, .handler = wifi_get};
     httpd_uri_t post = {.uri = "/wifi", .method = HTTP_POST, .handler = wifi_post};
     httpd_uri_t page = {.uri = "/", .method = HTTP_GET, .handler = prov_page_get};
     httpd_uri_t scan = {.uri = "/scan", .method = HTTP_GET, .handler = prov_scan_get};
+    httpd_register_uri_handler(server, &wifi);
     httpd_register_uri_handler(server, &post);
     httpd_register_uri_handler(server, &scan);
     httpd_register_uri_handler(server, &page);
@@ -272,6 +412,7 @@ static void start_prov_server(void) {
     c.ctrl_port = 32769;
     c.stack_size = 6144;
     c.max_uri_handlers = 8;
+    c.lru_purge_enable = true;
     if (httpd_start(&g_prov, &c) != ESP_OK) return;
     httpd_uri_t info = {.uri = "/status", .method = HTTP_GET, .handler = prov_info_get};
     httpd_register_uri_handler(g_prov, &info);
@@ -308,6 +449,7 @@ static void start_softap(bool with_sta) {
     esp_wifi_set_config(WIFI_IF_AP, &ap);
     esp_wifi_start();                     /* no-op when already started (fallback case) */
     captive_dhcp(ap_if);                  /* DHCP Option 114 + DNS -> this board */
+    espnow_sync_init(WIFI_IF_AP);         /* listen for Wi-Fi credentials synced from sibling board */
     if (!g_dns_started) {
         g_dns_started = true;
         xTaskCreate(dns_task, "tn_dns", 3072, NULL, 3, NULL);
@@ -448,6 +590,7 @@ void tn_common_start(const tn_cfg_t *cfg) {
     esp_wifi_set_mode(WIFI_MODE_STA);
     esp_wifi_set_config(WIFI_IF_STA, &sta);
     esp_wifi_start();
+    espnow_sync_init(WIFI_IF_STA);        /* listen for Wi-Fi updates even while connected to an old router */
 
     char host[32];
     snprintf(host, sizeof host, "trashnet-%s", g_cfg->role);

@@ -99,7 +99,7 @@ class Orchestrator:
         """Take fresh frames from the running MJPEG stream instead of /capture: the stream never freezes and
         there is no extra HTTP round-trip. Only when the stream has the capture resolution and no flash is needed."""
         cap, hub = self.c.cfg.get("capture"), self.c.hub
-        if not self.c.cfg.get("capture_from_stream") or cap.get("flash") or not hub.live:
+        if not self.c.cfg.get("capture_from_stream") or not hub.live:
             return []
         frames = []
         for data in await hub.next_frames(n):
@@ -115,7 +115,7 @@ class Orchestrator:
         if len(frames) < n:
             frames += await self._stream_frames(n - len(frames))
         while len(frames) < n:
-            data = await self.c.cam.capture(cap["res"], cap["q"], cap["flash"], cap["warmup"])
+            data = await self.c.cam.capture(cap["res"], cap["q"], False, cap["warmup"])
             img = vision.decode_jpeg(data)
             if img is not None:
                 frames.append(img)
@@ -212,7 +212,7 @@ class Orchestrator:
         out = []
         for d in dets:
             frac = d.area / float(h * w)
-            if frac < lo or frac > hi:
+            if frac < lo or (frac > hi and d.conf < strong):
                 continue
             if d.conf < strong and self.c.ref.ready and \
                     vision.region_change(frame, self.c.ref, d.x1, d.y1, d.x2, d.y2) < max(3.0, 0.5 * float(cfg.get("presence_min_diff"))):

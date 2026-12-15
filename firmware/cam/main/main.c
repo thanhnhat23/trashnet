@@ -94,14 +94,12 @@ static esp_err_t status_get(httpd_req_t *r) {
 static esp_err_t capture_get(httpd_req_t *r) {
     char res[8];
     bool tmp_res = qstr(r, "res", res, sizeof res);
-    int q = qint(r, "q", 0), flash = qint(r, "flash", 0), warm = qint(r, "warmup", 1);
+    int q = qint(r, "q", 0), warm = qint(r, "warmup", 1);
     xSemaphoreTake(g_cam_lock, portMAX_DELAY);
     if (tmp_res || q) apply_sensor(tmp_res ? res : g_res, q ? q : g_quality);
-    bool was = g_flash;
-    if (flash) set_flash(true);
+    /* Never auto-blink flash on capture; flash LED only changes via explicit /flash?on=1|0 */
     drop_frames(warm < 0 ? 0 : (warm > 6 ? 6 : warm));
     camera_fb_t *fb = esp_camera_fb_get();
-    if (flash && !was) set_flash(false);
     esp_err_t e = ESP_FAIL;
     if (fb) {
         httpd_resp_set_type(r, "image/jpeg");

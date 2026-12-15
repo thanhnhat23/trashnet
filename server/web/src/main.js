@@ -1,6 +1,6 @@
 import { api } from './api/client.js';
 import { connectEvents } from './api/events.js';
-import { h } from './components/dom.js';
+import { h, svgIcon } from './components/dom.js';
 import { store } from './state/store.js';
 import * as devices from './views/devices.js';
 import * as history from './views/history.js';
@@ -16,14 +16,7 @@ const ICONS = {
   devices: 'M5 3h10v14H5zM8 14h4',
   settings: 'M10 7a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM10 2v2M10 16v2M2 10h2M16 10h2M4.3 4.3l1.4 1.4M14.3 14.3l1.4 1.4M4.3 15.7l1.4-1.4M14.3 5.7l1.4-1.4',
 };
-function icon(k) {
-  const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-  s.setAttribute('viewBox', '0 0 20 20'); s.setAttribute('class', 'ico');
-  s.setAttribute('fill', 'none'); s.setAttribute('stroke', 'currentColor'); s.setAttribute('stroke-width', '1.6');
-  s.setAttribute('stroke-linecap', 'round'); s.setAttribute('stroke-linejoin', 'round');
-  const pa = document.createElementNS('http://www.w3.org/2000/svg', 'path'); pa.setAttribute('d', ICONS[k]); s.append(pa);
-  return s;
-}
+const icon = (k) => svgIcon(ICONS[k], 'ico', '0 0 20 20', '1.7');
 const NAMES = { live: 'Live', history: 'Lịch sử', stats: 'Thống kê', devices: 'Thiết bị', settings: 'Cài đặt' };
 const view = document.getElementById('view');
 const nav = document.getElementById('nav');
@@ -35,7 +28,7 @@ function route() {
   unmount?.();
   unmount = VIEWS[key].mount(view) || null;
   nav.replaceChildren(...Object.keys(VIEWS).map((k) =>
-    h('a', { href: `#/${k}`, class: k === key ? 'on' : '' }, icon(k), h('span', {}, NAMES[k]))));
+    h('a', { href: `#/${k}`, class: k === key ? 'on' : '', 'aria-current': k === key ? 'page' : false }, icon(k), h('span', {}, NAMES[k]))));
 }
 
 function chip(ok, name) {
@@ -48,10 +41,26 @@ function renderStatus() {
     chip(connected, 'Server'), chip(d.cam?.online, 'Cam'), chip(d.actuator?.online, 'Act'));
 }
 
+function applyTheme(mode) {
+  const t = mode === 'dark' ? 'dark' : 'light';
+  document.documentElement.dataset.theme = t;
+  const btn = document.getElementById('themeToggle');
+  if (btn) btn.setAttribute('aria-pressed', String(t === 'dark'));
+  const moon = document.getElementById('themeIconMoon');
+  const sun = document.getElementById('themeIconSun');
+  if (moon) moon.style.display = t === 'light' ? 'block' : 'none';
+  if (sun) sun.style.display = t === 'dark' ? 'block' : 'none';
+  try { localStorage.setItem('tn_theme', t); } catch { /* storage unavailable */ }
+}
+
 try {
-  const saved = localStorage.getItem('tn_theme');
-  if (saved) document.documentElement.dataset.theme = saved;
-} catch { /* storage unavailable */ }
+  applyTheme(localStorage.getItem('tn_theme') || 'light');
+} catch {
+  applyTheme('light');
+}
+document.getElementById('themeToggle')?.addEventListener('click', () => {
+  applyTheme(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark');
+});
 
 const info = await api.get('/info').catch(() => ({ labels: [] }));
 store.set({ labels: info.labels });

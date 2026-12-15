@@ -1,19 +1,52 @@
 <!doctype html>
-<html lang="vi">
+<html lang="vi" data-theme="light">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>TrashNet</title>
+  <title>TrashNet Studio · Smart Sorter</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Space+Grotesk:wght@400;500;600;700&display=swap" media="print" onload="this.media='all'">
+  <noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Space+Grotesk:wght@400;500;600;700&display=swap"></noscript>
   <link rel="stylesheet" href="/src/styles/tokens.css">
   <link rel="stylesheet" href="/src/styles/base.css">
 </head>
 <body>
+  <a href="#view" class="skip-link">Bỏ qua tới nội dung chính</a>
   <header class="top">
-    <strong class="brand">TrashNet</strong>
-    <span id="status" class="status"></span>
+    <div class="top-inner">
+      <div class="brand-group">
+        <a href="#/live" class="brand-link" aria-label="TrashNet Studio">
+          <span class="brand-mark" aria-hidden="true">
+            <svg class="svg-ic lg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="3" y="3" width="7" height="7" rx="1.5"/>
+              <rect x="14" y="3" width="7" height="7" rx="1.5"/>
+              <rect x="3" y="14" width="7" height="7" rx="1.5"/>
+              <path d="M14 17.5h7M17.5 14v7"/>
+            </svg>
+          </span>
+          <span class="brand-text">
+            <strong class="brand">TrashNet</strong>
+            <span class="brand-sub">Smart Sorter</span>
+          </span>
+        </a>
+        <nav id="nav" class="tabbar" aria-label="Điều hướng chính"></nav>
+      </div>
+      <div class="top-right">
+        <span id="status" class="status"></span>
+        <button type="button" id="themeToggle" class="btn-icon" aria-label="Đổi giao diện Sáng / Tối" title="Đổi giao diện Sáng / Tối">
+          <svg id="themeIconMoon" class="svg-ic sm" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>
+          </svg>
+          <svg id="themeIconSun" class="svg-ic sm" style="display:none" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="4"/>
+            <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/>
+          </svg>
+        </button>
+      </div>
+    </div>
   </header>
-  <main id="view"></main>
-  <nav id="nav" class="tabbar"></nav>
+  <main id="view" tabindex="-1"></main>
   <script type="module" src="/src/main.js"></script>
 </body>
 </html>

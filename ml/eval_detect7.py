@@ -23,7 +23,7 @@ import numpy as np
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 IMG_EXT = {".jpg", ".jpeg", ".png", ".bmp", ".webp"}
-BIN_OF = {"paper": "Paper", "glass": "Glass", "plastic": "Plastic"}   # everything else is 'Other'
+BIN_OF = {"paper": "Paper", "battery": "E-waste", "electronic": "E-waste", "plastic": "Plastic"}   # Mask & Metal -> 'Other'
 
 
 def bin_name(raw: str) -> str:
@@ -73,8 +73,8 @@ def prf(m: np.ndarray) -> list[dict]:
 
 
 def collapse(m: np.ndarray, names: list[str]) -> tuple[np.ndarray, list[str]]:
-    """7x7 (+bg) -> bins x bins (+bg)."""
-    bins = sorted({bin_name(n) for n in names}, key=["Paper", "Glass", "Other", "Plastic"].index)
+    """N x N (+bg) -> bins x bins (+bg)."""
+    bins = sorted({bin_name(n) for n in names}, key=["Paper", "E-waste", "Other", "Plastic"].index)
     idx = [bins.index(bin_name(n)) for n in names] + [len(bins)]
     out = np.zeros((len(bins) + 1, len(bins) + 1), int)
     for i in range(m.shape[0]):
@@ -129,7 +129,7 @@ def collect(a, names: list[str]) -> list[dict]:
         imgs = imgs[:a.limit]
     print(f"{len(imgs)} images in {img_dir}")
     model, out = YOLO(str(a.weights)), []
-    for path, r in zip(imgs, model.predict([str(p) for p in imgs], conf=0.05, iou=0.5, imgsz=a.imgsz, device=a.device,
+    for path, r in zip(imgs, model.predict([str(p) for p in imgs], conf=0.05, iou=0.5, imgsz=a.imgsz, batch=16, device=a.device,
                                            stream=True, verbose=False)):
         gc, gb = read_labels(lab_dir / f"{path.stem}.txt")
         b = r.boxes
@@ -155,9 +155,9 @@ def report(images: list, names: list[str], target: float) -> tuple[str, dict]:
              f"Suggested **det_conf = {conf:.2f}**, **det_tau = {tau['tau'] if tau['tau'] is None else round(tau['tau'], 2)}**"
              f" (bin accuracy {tau['bin_accuracy']:.1%}, keeps {tau['coverage']:.0%} of items; target {target:.0%})\n"
              + (f"\n> {tau['note']}\n" if tau.get("note") else ""),
-             "## Per class (raw, 7)\n| class | support | precision | recall | F1 |\n|---|---|---|---|---|\n"
+             f"## Per class (raw, {n})\n| class | support | precision | recall | F1 |\n|---|---|---|---|---|\n"
              + "\n".join(f"| {names[i]} | {s['support']} | {s['precision']:.1%} | {s['recall']:.1%} | {s['f1']:.1%} |" for i, s in enumerate(stats)),
-             "\n## Confusion 7 classes (rows = truth)\n" + table(m, names),
+             f"\n## Confusion {n} classes (rows = truth)\n" + table(m, names),
              "## Confusion 4 bins (what the sorter decides)\n" + table(bm, bins),
              "## det_conf sweep (macro-F1)\n" + " ".join(f"{s['conf']:.2f}:{s['macro_f1']:.3f}" for s in sweep) + "\n"]
     data = {"conf": conf, "tau": tau["tau"], "bin_accuracy": tau["bin_accuracy"], "coverage": tau["coverage"],
@@ -167,7 +167,7 @@ def report(images: list, names: list[str], target: float) -> tuple[str, dict]:
 
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("--data", type=Path, default=ROOT / "data" / "detect")
+    ap.add_argument("--data", type=Path, default=ROOT / "data" / "dataset" / "base")
     ap.add_argument("--split", default="val", help="sub-folder with images/ and labels/ ('' = --data itself)")
     ap.add_argument("--weights", type=Path, default=ROOT / "server" / "models" / "trashnet-det.pt")
     ap.add_argument("--out", type=Path, default=ROOT / "data" / "review")
@@ -177,7 +177,16 @@ def main() -> None:
     ap.add_argument("--limit", type=int, default=0)
     a = ap.parse_args()
     from al_review import read_names
-    names = read_names(a.data / "data.yaml") if (a.data / "data.yaml").exists() else read_names(ROOT / "data" / "detect" / "data.yaml")
+    yaml_path = (
+        a.data / "data.yaml"
+        if (a.data / "data.yaml").exists()
+        else (
+            a.data / "data_stage1.yaml"
+            if (a.data / "data_stage1.yaml").exists()
+            else ROOT / "data" / "dataset" / "base" / "data.yaml"
+        )
+    )
+    names = read_names(yaml_path)
     text, data = report(collect(a, names), names, a.target)
     a.out.mkdir(parents=True, exist_ok=True)
     (a.out / "eval_detect7.md").write_text(text, "utf-8")

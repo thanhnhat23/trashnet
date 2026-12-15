@@ -1,16 +1,16 @@
 {
   "model": "trashnet-det.pt",
-  "source": "OV2640 2-stage domain fine-tuning (YOLO11s, Stage 1: 20 ep degraded+real -> Stage 2: 20 ep real x6 + replay)",
-  "trained_at": "2026-12-10",
-  "classes": ["Battery", "Bio", "Glass", "Mask", "Metal", "Paper", "Plastic"],
-  "map50": 0.973,
-  "map50_95": 0.893,
-  "precision": 0.980,
-  "recall": 0.962,
-  "val_images": 52,
+  "source": "OV2640 2-stage anti-overfit fine-tuning (YOLO11s 7-class, Stage 1: 15 ep 4726 imgs freeze=10 -> Stage 2: 12 ep 1926 imgs freeze=6)",
+  "trained_at": "2026-12-13",
+  "classes": ["Battery", "Electronic", "Glass", "Mask", "Metal", "Paper", "Plastic"],
+  "map50": 0.952,
+  "map50_95": 0.810,
+  "precision": 0.911,
+  "recall": 0.912,
+  "val_images": 1204,
   "imgsz": 640,
-  "conf": 0.50,
+  "conf": 0.25,
   "conf_low": 0.10,
-  "tau": 0.70,
-  "note": "Tuned via ml/eval_detect7.py on val_real (52 OV2640 photos: 100.0% 4-bin accuracy, 5.6% miss rate, macro-F1=0.972 across conf 0.10..0.70) and verified on data/detect/val (178 photos: 97.8% 4-bin accuracy; Bio F1=94.5%, Glass F1=98.1%)."
+  "tau": 0.30,
+  "note": "Evaluated via ml/eval_detect7.py on val_real (77 OV2640 photos: 96.0% 4-bin accuracy at tau=0.62, macro-F1=0.811 at conf=0.25; Paper 24/24, E-waste 23/24) and val_mixed (1204 images: mAP50=0.952, mAP50-95=0.810)."
 }

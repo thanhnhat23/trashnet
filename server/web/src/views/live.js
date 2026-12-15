@@ -7,9 +7,9 @@ export function mount(root) {
   const img = h('img', { alt: 'camera' });
   const overlay = h('div', { class: 'bbox', style: { display: 'none' } });
   const stage = h('div', { class: 'stage' }, img, overlay);
-  const resultBox = h('div', {});
-  const stateLine = h('div', { class: 'muted small' });
-  const alerts = h('div', {});
+  const resultBox = h('div', { 'aria-live': 'polite', 'aria-atomic': 'true' });
+  const stateLine = h('div', { class: 'muted small', role: 'status', 'aria-live': 'polite' });
+  const alerts = h('div', { role: 'alert', 'aria-live': 'assertive' });
   const modelBox = h('div', {});
   const switches = h('div', {});
   const capture = h('button', { class: 'primary btn-block' }, 'Chụp & phân loại');

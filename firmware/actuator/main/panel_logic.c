@@ -3,7 +3,7 @@
 #include <string.h>
 
 /* Fixed names by bin, so the panel does not depend on the server. HD44780 has no Vietnamese accents: ASCII only. */
-static const char *const BIN_NAME[5] = {"", "Giay", "Thuy tinh", "Rac khac", "Nhua"};
+static const char *const BIN_NAME[5] = {"", "Giay", "Pin/DT", "Rac khac", "Nhua"};
 
 /* Copy s into a 16-column line: cut or pad with spaces, so no old character is left on the LCD. */
 static void put(char *dst, const char *s) {

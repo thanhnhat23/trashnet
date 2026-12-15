@@ -21,22 +21,14 @@ FALLBACK = "other"
 
 CANONICAL_MAP = {
     "paper": "paper",
-    "giấy": "paper",
-    "giay": "paper",
-    "burnable": "paper",
-    "glass": "glass",
-    "thủy tinh": "glass",
-    "thuy tinh": "glass",
-    "plastic": "plastic",
-    "nhựa": "plastic",
-    "nhua": "plastic",
-    "other": "other",
-    "khác": "other",
-    "khac": "other",
-    "metal": "other",
-    "battery": "other",
-    "bio": "other",
+    "battery": "ewaste",
+    "electronic": "ewaste",
+    "ewaste": "ewaste",
+    "glass": "other",
     "mask": "other",
+    "metal": "other",
+    "other": "other",
+    "plastic": "plastic",
 }
 
 

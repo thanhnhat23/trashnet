@@ -1,42 +1,82 @@
 <!doctype html><html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>TrashNet WiFi</title>
+<title>TrashNet Wi-Fi</title>
 <style>
-:root{color-scheme:light dark;--b:#d0d5dd;--a:#2f7d5b}
-*{box-sizing:border-box}body{font:16px system-ui,sans-serif;margin:0;padding:16px;max-width:480px;margin-inline:auto}
-h1{font-size:1.25rem;margin:0 0 4px}p{margin:4px 0 12px;opacity:.7;font-size:.9rem}
-.row{display:flex;gap:8px;align-items:center}.row>*{flex:1}.row button{flex:none}
-#list{border:1px solid var(--b);border-radius:10px;overflow:hidden;margin:8px 0}
-#list button{display:flex;justify-content:space-between;width:100%;padding:12px;border:0;border-bottom:1px solid var(--b);background:none;color:inherit;font:inherit;text-align:left;cursor:pointer}
-#list button:last-child{border-bottom:0}#list button.on{background:color-mix(in srgb,var(--a) 18%,transparent);font-weight:600}
-#list small{opacity:.6}
-input{width:100%;padding:12px;border:1px solid var(--b);border-radius:10px;font:inherit;margin:4px 0;background:none;color:inherit}
-button.go{width:100%;padding:14px;border:0;border-radius:10px;background:var(--a);color:#fff;font:inherit;font-weight:600;margin-top:8px}
-button.sc{padding:8px 12px;border:1px solid var(--b);border-radius:8px;background:none;color:inherit;font:inherit}
-button:disabled{opacity:.5}#msg{margin-top:12px;font-size:.95rem}.err{color:#c0392b}details{margin-top:12px}summary{cursor:pointer;opacity:.7}
+:root{color-scheme:light dark;--bg:#f1f5f9;--card:#fff;--bd:#e2e8f0;--tx:#0f172a;--mu:#64748b;--ac:#059669;--ac2:#047857;--sel:#ecfdf5;--err:#dc2626}
+@media(prefers-color-scheme:dark){:root{--bg:#0f172a;--card:#1e293b;--bd:#334155;--tx:#f8fafc;--mu:#94a3b8;--ac:#10b981;--ac2:#059669;--sel:#064e3b}}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;padding:20px 14px;font:15px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--tx);display:flex;align-items:flex-start;justify-content:center}
+.card{width:100%;max-width:420px;background:var(--card);border:1px solid var(--bd);border-radius:18px;padding:20px;box-shadow:0 10px 30px rgba(15,23,42,.08)}
+.hd{display:flex;align-items:center;gap:12px;margin-bottom:16px}
+.ic{width:40px;height:40px;border-radius:12px;background:var(--sel);color:var(--ac);display:grid;place-items:center;flex:none}
+h1{font-size:1.15rem;margin:0;font-weight:700;letter-spacing:-.01em}
+.bar{display:flex;align-items:center;justify-content:space-between;margin:0 0 8px}
+.bar span{font-size:.82rem;font-weight:600;color:var(--mu);text-transform:uppercase;letter-spacing:.04em}
+.sc{padding:6px 11px;border:1px solid var(--bd);border-radius:8px;background:transparent;color:var(--tx);font:600 .82rem inherit;cursor:pointer}
+.sc:active{transform:scale(.97)}
+#primary{width:100%;margin-bottom:14px;padding:10px 13px;text-align:left;overflow-wrap:anywhere;font:inherit}
+#list{border:1px solid var(--bd);border-radius:12px;overflow:hidden;margin-bottom:14px;max-height:220px;overflow-y:auto}
+#list button{display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;padding:11px 13px;border:0;border-bottom:1px solid var(--bd);background:transparent;color:var(--tx);font:500 .95rem inherit;text-align:left;cursor:pointer;transition:background .12s}
+#list button:last-child{border-bottom:0}
+#list button.on{background:var(--sel);color:var(--ac);font-weight:700}
+#list small{color:var(--mu);font-size:.8rem;white-space:nowrap}
+.fld{position:relative;margin-bottom:10px}
+input{width:100%;padding:12px 13px;border:1px solid var(--bd);border-radius:11px;font:inherit;background:transparent;color:var(--tx);outline:none;transition:border-color .15s}
+input:focus{border-color:var(--ac)}
+.eye{position:absolute;right:8px;top:50%;transform:translateY(-50%);border:0;background:none;color:var(--mu);padding:6px;cursor:pointer;font-size:.82rem;font-weight:600}
+details{margin:6px 0 12px}
+summary{cursor:pointer;font-size:.86rem;font-weight:600;color:var(--mu);user-select:none;padding:4px 0}
+details .fld:first-of-type{margin-top:8px}
+.go{width:100%;padding:13px;border:0;border-radius:12px;background:var(--ac);color:#fff;font:600 1rem inherit;cursor:pointer;transition:background .15s,transform .1s}
+.go:hover{background:var(--ac2)}.go:active{transform:scale(.99)}
+button:disabled{opacity:.5;cursor:default}
+#msg{margin-top:12px;font-size:.9rem;font-weight:500;text-align:center;min-height:1.2em}
+.ok{color:var(--ac)}.err{color:var(--err)}
 </style></head><body>
-<h1 id="t">Kết nối WiFi</h1><p>Chọn mạng WiFi 2,4 GHz mà thiết bị sẽ dùng.</p>
-<div class="row"><b>Mạng xung quanh</b><button class="sc" id="rs">Quét lại</button></div>
+<div class="card">
+<div class="hd"><div class="ic"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.55a11 11 0 0 1 14.08 0"/><path d="M1.42 9a16 16 0 0 1 21.16 0"/><path d="M8.53 16.11a6 6 0 0 1 6.95 0"/><circle cx="12" cy="20" r="1" fill="currentColor"/></svg></div><h1>TrashNet Wi-Fi</h1></div>
+<button class="sc" id="primary" type="button" hidden></button>
+<div class="bar"><span>Mạng 2.4 GHz</span><button class="sc" id="rs" type="button">Quét lại</button></div>
 <div id="list"><button disabled>Đang quét…</button></div>
-<input id="ss" placeholder="Tên WiFi (hoặc chọn ở trên)" autocapitalize="none" autocomplete="off">
-<input id="pw" type="password" placeholder="Mật khẩu (để trống nếu WiFi mở)" autocomplete="off">
+<div class="fld"><input id="ss" placeholder="Tên Wi-Fi" autocapitalize="none" autocomplete="off"></div>
+<div class="fld"><input id="pw" type="password" placeholder="Mật khẩu" autocomplete="off" style="padding-right:52px"><button class="eye" id="ep" type="button">Hiện</button></div>
 <details><summary>Nâng cao</summary>
-<input id="sv" placeholder="IP máy chạy server, ví dụ http://192.168.1.10:8000 (không bắt buộc)" autocapitalize="none">
-<input id="ky" placeholder="Khóa điều khiển (không bắt buộc)" autocapitalize="none"></details>
-<button class="go" id="go">Lưu và kết nối</button><div id="msg"></div>
+<div class="fld"><input id="sv" placeholder="Server URL (tùy chọn)" autocapitalize="none"></div>
+<div class="fld"><input id="ky" placeholder="API Key (tùy chọn)" autocapitalize="none"></div></details>
+<button class="go" id="go" type="button">Kết nối</button>
+<div id="msg" role="status"></div>
+</div>
 <script>
 const $=i=>document.getElementById(i);
+$('ep').onclick=()=>{const p=$('pw'),s=p.type==='password';p.type=s?'text':'password';$('ep').textContent=s?'Ẩn':'Hiện'};
 async function scan(){const l=$('list');l.innerHTML='<button disabled>Đang quét…</button>';$('rs').disabled=true;
-try{const r=await (await fetch('/scan')).json();l.innerHTML='';
-if(!r.length)l.innerHTML='<button disabled>Không thấy mạng nào, hãy nhập tên tay</button>';
-r.forEach(n=>{const b=document.createElement('button');b.innerHTML='<span></span><small>'+(n.lock?'🔒 ':'')+n.rssi+' dBm</small>';b.firstChild.textContent=n.ssid;
+try{const r=await(await fetch('/scan')).json();l.innerHTML='';
+if(!r.length)l.innerHTML='<button disabled>Không tìm thấy mạng</button>';
+r.forEach(n=>{const b=document.createElement('button');b.type='button';b.innerHTML='<span></span><small>'+(n.lock?'🔒 ':'')+n.rssi+' dBm</small>';b.firstChild.textContent=n.ssid;
 b.onclick=()=>{$('ss').value=n.ssid;[...l.children].forEach(x=>x.classList.remove('on'));b.classList.add('on');$('pw').focus()};l.append(b)})}
-catch(e){l.innerHTML='<button disabled>Quét lỗi, hãy nhập tên tay</button>'}$('rs').disabled=false}
+catch(e){l.innerHTML='<button disabled>Không quét được</button>'}$('rs').disabled=false}
 $('rs').onclick=scan;
-$('go').onclick=async()=>{const m=$('msg');m.className='';
-if(!$('ss').value){m.className='err';m.textContent='Hãy chọn hoặc nhập tên WiFi.';return}
-$('go').disabled=true;m.textContent='Đang lưu…';
-try{const r=await fetch('/wifi',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({ssid:$('ss').value,pass:$('pw').value,server:$('sv').value,key:$('ky').value})});
-if(!r.ok)throw 0;m.textContent='Đã lưu. Thiết bị đang khởi động lại và vào WiFi "'+$('ss').value+'". Bạn có thể đóng trang này.'}
-catch(e){m.className='err';m.textContent='Lưu lỗi, thử lại.';$('go').disabled=false}};
-scan();
+async function connect(settings){
+const m=$('msg'),go=$('go'),primary=$('primary');
+go.disabled=primary.disabled=true;
+m.className='';m.textContent=settings.primary?'Đang chuẩn bị kết nối…':'Đang lưu…';
+try{const r=await fetch('/wifi',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(settings)});
+if(!r.ok)throw new Error();
+m.className='ok';m.textContent='ESP đang khởi động lại để kết nối Wi-Fi…'}
+catch(e){m.className='err';m.textContent='Không gửi được cấu hình, thử lại';go.disabled=primary.disabled=false}
+}
+$('go').onclick=()=>{const ssid=$('ss').value.trim();
+if(!ssid){const m=$('msg');m.className='err';m.textContent='Nhập tên Wi-Fi';$('ss').focus();return}
+connect({ssid,pass:$('pw').value,server:$('sv').value.trim(),key:$('ky').value.trim()})};
+$('primary').onclick=()=>connect({primary:true});
+async function loadPrimary(){
+try{const r=await fetch('/wifi');
+if(!r.ok)return;
+const ssid=await r.json();
+if(!ssid)return;
+const button=$('primary');
+button.textContent='Kết nối Wi-Fi chính ('+ssid+')';
+button.hidden=false}
+catch(e){/* Manual setup remains available. */}
+}
+loadPrimary().finally(scan);
 </script></body></html>
