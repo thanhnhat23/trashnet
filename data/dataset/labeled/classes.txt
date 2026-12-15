@@ -1,0 +1,7 @@
+Battery
+Electronic
+Glass
+Mask
+Metal
+Paper
+Plastic
