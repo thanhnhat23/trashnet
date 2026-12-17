@@ -1,8 +1,8 @@
 <div align="center">
 
-# TrashNet — Đặc tả Kỹ thuật Hệ thống Phân loại Rác Thông minh
+# TrashNet — Smart Waste Sorting System Technical Specification
 
-**Hệ thống phân loại rác tự động 4 ngăn kết hợp Thị giác máy tính (`YOLO11s` 7 lớp) · `ESP32-CAM OV2640` · `ESP32 Actuator` · `FastAPI Studio` · `Flutter`**
+**Automated 4-bin waste sorting system powered by `YOLO11s` (7-class) · `ESP32-CAM OV2640` · `ESP32 Actuator` · `FastAPI Studio` · `Flutter`**
 
 ![Python](https://img.shields.io/badge/Python-3.13%20%7C%20FastAPI-0F766E?style=flat-square)
 ![YOLO11s](https://img.shields.io/badge/YOLO11s-mAP50%2095.2%25%20%7C%204.7ms-1E293B?style=flat-square)
@@ -14,69 +14,69 @@
 
 ---
 
-## 1. Tổng quan Đặc tả & Tóm tắt Thông số Hệ thống
+## 1. System Specification Summary
 
-| Hạng mục | Đặc tả kỹ thuật |
+| Specification | Value / Details |
 |---|---|
-| **Phân loại đầu vào → đầu ra** | **7 lớp YOLO** (`Battery`, `Electronic`, `Glass`, `Mask`, `Metal`, `Paper`, `Plastic`) → ánh xạ về **4 ngăn vật lý** |
-| **Mô hình AI chính** | `YOLO11s` (`server/models/trashnet-det.pt`, `imgsz=640`, 9.42M params, 21.4 GFLOPs) |
-| **Độ chính xác đo thực tế** | **`mAP50 = 95.2%`** (`mAP50-95 = 81.0%`, 1,204 ảnh `val_mixed`) · **`96.0%` độ chính xác 4 ngăn** trên ảnh ESP32-CAM thực tế (`val_real`) |
-| **Tốc độ suy luận (GPU)** | **`4.7 ms/ảnh`** (RTX 3050 Laptop 6GB, FP16 AMP) · tổng chu trình chụp & phân loại **`~0.4 – 0.8 s`** |
-| **Bộ dữ liệu chuẩn hóa** | 1 thư mục duy nhất `data/dataset/`: **7,000 ảnh gốc** (`5,950 train` / `1,050 val`, đều 1,000 ảnh/lớp) + **340 ảnh ESP32-CAM thực tế** |
-| **Phần cứng IoT** | 1× `ESP32-CAM` (OV2640, SVGA `800×600`, MJPEG `:81` + HTTP `:80`) + 1× `ESP32 DevKit` (3 Servo, 2 HC-SR04, HX711 5kg, LCD 16×2 I2C, 2 LED) |
-| **Kết nối & Tự phát hiện** | Zero-config: **mDNS (`_trashnet._tcp`) + UDP Beacon (`:5005`) + HTTP Heartbeat (15s)** + **ESP-NOW đồng bộ Wi-Fi đa kênh (`ch 1..13`)** |
-| **Giao diện Web Studio** | `FastAPI` + Vanilla ES Modules (Light-first 2 tông `#0F766E` / `#1E293B`, 100% SVG nội tuyến, GZip giảm 61–85% dung lượng, đạt **WCAG 2.2 AA**) |
-| **Ứng dụng Di động** | Flutter (`mobile/`): điều khiển qua Server LAN hoặc chạy độc lập |
+| **Classification Pipeline** | **7 YOLO classes** (`Battery`, `Electronic`, `Glass`, `Mask`, `Metal`, `Paper`, `Plastic`) → mapped to **4 physical bins** |
+| **Detection Model** | `YOLO11s` (`server/models/trashnet-det.pt`, `imgsz=640`, 9.42M parameters, 21.4 GFLOPs) |
+| **Measured Accuracy** | **`95.2%` mAP@50** (`81.0%` mAP@50-95 across 1,204 `val_mixed` images) · **`96.0%` 4-bin accuracy** on real ESP32-CAM frames (`val_real`) |
+| **Inference Latency (GPU)** | **`4.7 ms/frame`** (RTX 3050 Laptop 6 GB, FP16 AMP) · end-to-end capture & sort decision **`~0.4 – 0.8 s`** |
+| **Unified Dataset** | Single root `data/dataset/`: **7,000 base images** (`5,950 train` / `1,050 val`, balanced 1,000/class) + **340 real ESP32-CAM images** |
+| **IoT Hardware Nodes** | 1× `ESP32-CAM` (OV2640, SVGA `800×600`, MJPEG `:81` + HTTP `:80`) + 1× `ESP32 DevKit` (3 Servos, 2× HC-SR04, HX711 5 kg, I2C LCD 16×2, 2 LEDs) |
+| **Discovery & Provisioning** | Zero-config: **mDNS (`_trashnet._tcp`) + UDP Beacon (`:5005`) + HTTP Heartbeat (15 s)** + **All-channel ESP-NOW Wi-Fi sync (`ch 1..13`)** |
+| **Web Studio UI** | `FastAPI` + Vanilla ES Modules (Light-first 2-color `#0F766E` / `#1E293B`, 100% inline SVG, GZip `-61%` to `-85.5%`, **WCAG 2.2 AA** compliant) |
+| **Mobile Companion** | Flutter (`mobile/`): LAN server control or standalone on-device mode |
 
 ---
 
-## 2. Sơ đồ Nghiệp vụ & Luồng Hoạt động IoT
+## 2. Use Case & End-to-End IoT Workflow
 
-### 2.1. Sơ đồ Use Case Hệ thống
+### 2.1. System Use Case Diagram
 
 <p align="center">
-  <img src="docs/iot_usecase_diagram.png" alt="Sơ đồ Use Case Hệ thống IoT TrashNet" width="100%">
+  <img src="docs/iot_usecase_diagram.png" alt="TrashNet IoT System Use Case Diagram" width="100%">
 </p>
 
-### 2.2. Luồng Hoạt động Thời gian thực (End-to-End Workflow)
+### 2.2. Real-Time Operational Workflow
 
 <p align="center">
-  <img src="docs/iot_workflow_diagram.png" alt="Sơ đồ Luồng hoạt động IoT TrashNet" width="100%">
+  <img src="docs/iot_workflow_diagram.png" alt="TrashNet IoT Operational Workflow Diagram" width="100%">
 </p>
 
 ---
 
-## 3. Đặc tả Phân loại AI (7 Lớp YOLO → 4 Ngăn Vật lý)
+## 3. AI Classification Specification (7 YOLO Classes → 4 Physical Bins)
 
-### 3.1. Bảng ánh xạ Lớp & Chính sách Ngăn
+### 3.1. Class-to-Bin Mapping & Sensor Assignment
 
-| ID YOLO | Lớp nhận diện | Mã ngăn (`shared/labels.json`) | Ngăn vật lý | Góc mâm quay | Cảm biến chuyên trách |
+| YOLO ID | Raw Class | Bin ID (`shared/labels.json`) | Physical Bin | Tray Angle | Dedicated Bin Sensors |
 |:---:|---|---|---|---:|---|
-| `5` | **Paper** | `paper` | **Ngăn 1 · Giấy** | `0°` (Home) | — |
-| `0` | **Battery** | `ewaste` | **Ngăn 2 · Pin & Điện tử** | `+90°` (Phải) | Load cell 5 kg + HX711 (cân khối lượng & quy đổi VNĐ) |
-| `1` | **Electronic** | `ewaste` | **Ngăn 2 · Pin & Điện tử** | `+90°` (Phải) | Load cell 5 kg + HX711 (đầy khi `≥ 4,000 g`) |
-| `2` | **Glass** | `other` | **Ngăn 3 · Rác khác** | `−90°` (Trái) | CB1 siêu âm đo đầy (`≤ 3.0 cm`) + CB2 siêu âm mở nắp không chạm |
-| `3` | **Mask** | `other` | **Ngăn 3 · Rác khác** | `−90°` (Trái) | CB1 đo đầy + CB2 mở nắp tự động |
-| `4` | **Metal** | `other` | **Ngăn 3 · Rác khác** | `−90°` (Trái) | CB1 đo đầy + CB2 mở nắp tự động |
-| `6` | **Plastic** | `plastic` | **Ngăn 4 · Nhựa** | `+180°` (Sau) | — |
+| `5` | **Paper** | `paper` | **Bin 1 · Paper** | `0°` (Home) | — |
+| `0` | **Battery** | `ewaste` | **Bin 2 · Battery & Electronic** | `+90°` (Right) | 5 kg Load Cell + HX711 (weight measurement & value calculation) |
+| `1` | **Electronic** | `ewaste` | **Bin 2 · Battery & Electronic** | `+90°` (Right) | 5 kg Load Cell + HX711 (full flag at `≥ 4,000 g`) |
+| `2` | **Glass** | `other` | **Bin 3 · Other** | `−90°` (Left) | CB1 ultrasonic fill sensor (`≤ 3.0 cm`) + CB2 hands-free lid sensor |
+| `3` | **Mask** | `other` | **Bin 3 · Other** | `−90°` (Left) | CB1 fill sensor + CB2 automatic lid |
+| `4` | **Metal** | `other` | **Bin 3 · Other** | `−90°` (Left) | CB1 fill sensor + CB2 automatic lid |
+| `6` | **Plastic** | `plastic` | **Bin 4 · Plastic** | `+180°` (Back) | — |
 
-> **Cơ chế Fallback an toàn:** Khi độ tin cậy thấp hơn ngưỡng `det_tau` (mặc định `0.30` cho thực nghiệm OV2640, cấu hình tại `server/models/det_metrics.json`), hệ thống gắn cờ `uncertain = true` và đẩy rác về **Ngăn 3 (`other`)** để tránh làm lẫn rác tái chế.
+> **Safe Fallback Policy:** Whenever prediction confidence falls below `det_tau` (default `0.30` for live OV2640 operation, configured in `server/models/det_metrics.json`), the item is flagged `uncertain = true` and routed to **Bin 3 (`other`)** to prevent contaminating recyclable streams.
 
-### 3.2. Đặc tả Tập dữ liệu & Quy trình Huấn luyện Chống Học vẹt (Anti-Overfit)
+### 3.2. Dataset Architecture & Anti-Overfitting Training Pipeline
 
-- **Chuẩn hóa Active Learning (`ml/active_learning_7cls.py`):** 7,000 ảnh nguồn chuẩn `1,000 ảnh/lớp`, lọc sạch 0 `Bio`, 0 ảnh hỏng, hạ cạnh dài `≤ 1280px`, chia đều `85% train (5,950)` / `15% val (1,050)`.
-- **Ảnh thực tế ESP32-CAM (`data/dataset/raw/` & `labeled/`):** 340 ảnh OV2640 thật (`Paper: 100`, `Plastic: 60`, `Battery: 50`, `Electronic: 50`, `Mask: 40`, `Metal: 35`, `Glass: 5`), tách theo block 4 frame liên tiếp `75/25` (`263 train_real` / `77 val_real`) tránh rò rỉ khung hình liền kề.
-- **Chiến lược Train 2-Stage (`ml/degrade_detect.py` + `ml/train_detect.py`):**
-  - **Stage 1 (15 epoch, 4,726 ảnh):** `4,200` ảnh nền (70% sạch + 30% giả lập nhiễu/chói OV2640) + `train_real × 2`; `freeze=10`, `SGD`, `lr0=0.002`, `cos_lr`, `dropout=0.15`, `weight_decay=0.0015`.
-  - **Stage 2 (12 epoch, 1,926 ảnh):** `1,400` ảnh replay cân bằng + `train_real × 2`; `freeze=6`, `lr0=0.0005`, `dropout=0.20`, chọn `best.pt` trên `val_mixed` (`1,204` ảnh = `val_real × 2` + `1,050 base/val`).
+- **Active Learning Base (`ml/active_learning_7cls.py`):** 7,000 curated source images balanced at exactly `1,000 images/class` (zero `Bio`, zero corrupted files, longest edge downscaled `≤ 1280px`), stratified `85% train (5,950)` / `15% val (1,050)`.
+- **Real ESP32-CAM Domain Set (`data/dataset/raw/` & `labeled/`):** 340 verified OV2640 captures (`Paper: 100`, `Plastic: 60`, `Battery: 50`, `Electronic: 50`, `Mask: 40`, `Metal: 35`, `Glass: 5`), split via strided 4-frame group blocks `75/25` (`263 train_real` / `77 val_real`) to prevent adjacent-frame leakage.
+- **2-Stage Domain Fine-Tuning (`ml/degrade_detect.py` + `ml/train_detect.py`):**
+  - **Stage 1 (15 epochs, 4,726 images):** `4,200` base pool (70% clean + 30% synthetic OV2640 blur/highlight degradation) + `train_real × 2`; `freeze=10`, `SGD`, `lr0=0.002`, `cos_lr`, `dropout=0.15`, `weight_decay=0.0015`.
+  - **Stage 2 (12 epochs, 1,926 images):** `1,400` balanced replay + `train_real × 2`; `freeze=6`, `lr0=0.0005`, `dropout=0.20`; `best.pt` checkpoint selected on `val_mixed` (`1,204` images = `val_real × 2` + `1,050 base/val`).
 
-### 3.3. Số liệu Đánh giá Thực nghiệm
+### 3.3. Empirical Evaluation Metrics
 
-#### A. Hiệu năng trên `val_mixed` (`1,204` ảnh · `1,277` đối tượng)
+#### A. Detection Performance on `val_mixed` (`1,204` images · `1,277` instances)
 
-| Lớp | Images | Instances | Precision | Recall | mAP@50 | mAP@50-95 |
+| Class | Images | Instances | Precision | Recall | mAP@50 | mAP@50-95 |
 |---|---:|---:|---:|---:|---:|---:|
-| **All (7 lớp)** | **1,204** | **1,277** | **91.1%** | **91.2%** | **95.2%** | **81.0%** |
+| **All (7 classes)** | **1,204** | **1,277** | **91.1%** | **91.2%** | **95.2%** | **81.0%** |
 | `Paper` | 198 | 201 | 97.0% | 98.5% | 99.2% | 87.5% |
 | `Mask` | 166 | 168 | 99.4% | 96.9% | 99.1% | 87.3% |
 | `Battery` | 174 | 187 | 93.5% | 95.2% | 98.2% | 80.6% |
@@ -85,11 +85,11 @@
 | `Plastic` | 174 | 184 | 89.1% | 89.7% | 93.5% | 80.2% |
 | `Electronic` | 174 | 199 | 77.8% | 71.4% | 81.2% | 65.0% |
 
-#### B. Ma trận Nhầm lẫn 4 Ngăn trên Ảnh Thực tế ESP32-CAM (`val_real`, 77 ảnh)
+#### B. 4-Bin Confusion Matrix on Real ESP32-CAM Frames (`val_real`, 77 images)
 
-> Tại ngưỡng `det_conf = 0.25`, `det_tau = 0.62`: **độ chính xác phân ngăn đạt `96.0%`** (Riêng **Ngăn 1 Giấy: 24/24 = 100%**, **Ngăn 2 Pin & Điện tử: 23/24 = 95.8%**).
+> At `det_conf = 0.25`, `det_tau = 0.62`: **4-bin sorting accuracy reaches `96.0%`** (**Bin 1 Paper: 24/24 = 100%**, **Bin 2 E-waste: 23/24 = 95.8%**).
 
-| Thực tế \ Dự đoán | Ngăn 1 · Paper | Ngăn 2 · E-waste | Ngăn 3 · Other | Ngăn 4 · Plastic | Bỏ sót (`bg`) |
+| Ground Truth \ Predicted | Bin 1 · Paper | Bin 2 · E-waste | Bin 3 · Other | Bin 4 · Plastic | Missed (`bg`) |
 |---|---:|---:|---:|---:|---:|
 | **Paper** | **24** | 0 | 0 | 0 | 0 |
 | **E-waste** (`Battery` + `Electronic`) | 0 | **23** | 1 | 0 | 0 |
@@ -98,92 +98,92 @@
 
 ---
 
-## 4. Đặc tả Phần cứng & Sơ đồ Mạch IoT
+## 4. Hardware & Electrical Specification
 
-### 4.1. Sơ đồ Kết nối Phần cứng
+### 4.1. Circuit Wiring Diagram
 
 <p align="center">
-  <img src="docs/iot_circuit_diagram.svg" alt="Sơ đồ mạch kết nối ESP32 Actuator TrashNet" width="100%">
+  <img src="docs/iot_circuit_diagram.svg" alt="ESP32 Actuator Circuit Diagram" width="100%">
 </p>
 
-### 4.2. Bảng Phân chân (Pinout) & Yêu cầu Nguồn điện (`ESP32 Actuator`)
+### 4.2. GPIO Pinout & Electrical Constraints (`ESP32 Actuator`)
 
-| Linh kiện | Chân GPIO ESP32 | Nguồn / Giao tiếp | Đặc tả kỹ thuật & Ràng buộc |
+| Component | ESP32 GPIO | Power / Bus | Technical Specification & Constraints |
 |---|---|---|---|
-| **Servo quay mâm (MG996R 360°)** | `GPIO 26` | 5–6 V riêng (`≥ 3 A`), chung GND | Xung chuẩn `1500 µs` đứng yên, biên độ `Δ = ±250 µs`, quay không quá `±180°` và luôn quay ngược lại về Home để không xoắn dây |
-| **Servo hất rác (MG995 180°)** | `GPIO 25` | 5–6 V chung nguồn servo | Góc nghỉ `4°` → góc hất `87°` (`fwd 600ms`, `hold 1500ms`, `rev 600ms`) |
-| **Servo mở nắp Ngăn 3** | `GPIO 27` | 5–6 V chung nguồn servo | Đóng `10°` / mở `0°`; tự động mở khi CB2 phát hiện tay `≤ 3.0 cm` |
-| **Siêu âm CB1 (đo đầy Ngăn 3)** | `TRIG 19` / `ECHO 35` | 5 V, **cầu chia áp 1kΩ + 2kΩ** về 3.3 V | Đo liên tục xuống Ngăn 3; `≤ 3.0 cm` hoặc vùng mù `< 2 cm` báo đầy sau 2 mẫu liên tiếp (`~0.6 s`) |
-| **Siêu âm CB2 (mở nắp không chạm)** | `TRIG 21` / `ECHO 34` | 5 V, **cầu chia áp 1kΩ + 2kΩ** về 3.3 V | Quét chu kỳ `~0.3 s`; giữ nắp `lid_hold_ms = 2500 ms`, nghỉ chống nhiễu `lid_quiet_ms = 800 ms` sau khi hất |
-| **Load Cell 5 kg + HX711 (Ngăn 2)** | `DT 32` / `SCK 33` | 3.3 V, GND | Đo trọng lượng vật rơi vào Ngăn 2 (`scale_min_item_g = 2 g`), báo đầy khi `≥ 4,000 g` (nhả cờ dưới `3,900 g`) |
-| **LCD 16×2 I2C (PCF8574)** | `SDA 23` / `SCL 22` | 5 V (từ VIN/USB), địa chỉ `0x27`/`0x3F` | Dòng 1: `Welcome` hoặc tên ngăn đích; Dòng 2 cố định: `Can nang: <g> g` |
-| **LED Xanh (trạng thái OK)** | `GPIO 13` | Qua điện trở `220–330 Ω` → GND | Sáng khi Ngăn 3 bình thường; nháy khi CB1 chưa đo xong |
-| **LED Đỏ (cảnh báo đầy / lỗi)** | `GPIO 12` | Qua điện trở `220–330 Ω` → GND | **Strapping pin:** bắt buộc nối cực âm về GND (không kéo lên cao khi boot); nháy khi mất vị trí mâm (`needs_home`) |
+| **Tray Rotation Servo (MG996R 360°)** | `GPIO 26` | Dedicated 5–6 V (`≥ 3 A`), common GND | Neutral pulse `1500 µs`, drive `Δ = ±250 µs`; bounded to `±180°` and always reverses back to Home to prevent wire twisting |
+| **Dump Arm Servo (MG995 180°)** | `GPIO 25` | Shared 5–6 V servo rail | Rest `4°` → Dump `87°` (`fwd 600 ms`, `hold 1500 ms`, `rev 600 ms`) |
+| **Bin 3 Lid Servo** | `GPIO 27` | Shared 5–6 V servo rail | Closed `10°` / Open `0°`; auto-opens when CB2 detects a hand `≤ 3.0 cm` |
+| **Ultrasonic CB1 (Bin 3 Full)** | `TRIG 19` / `ECHO 35` | 5 V + **1kΩ / 2kΩ voltage divider** to 3.3 V | Mounted under Bin 3 lid; flags full when `≤ 3.0 cm` or blind-zone (`< 2 cm`) across 2 consecutive readings (`~0.6 s`) |
+| **Ultrasonic CB2 (Hands-Free Lid)** | `TRIG 21` / `ECHO 34` | 5 V + **1kΩ / 2kΩ voltage divider** to 3.3 V | Polled every `~0.3 s`; keeps lid open `lid_hold_ms = 2500 ms`, quiet window `lid_quiet_ms = 800 ms` after any sort job |
+| **5 kg Load Cell + HX711 (Bin 2)** | `DT 32` / `SCK 33` | 3.3 V, GND | Measures Bin 2 item mass (`scale_min_item_g = 2 g`), triggers full at `≥ 4,000 g` (clears below `3,900 g`) |
+| **LCD 16×2 I2C (PCF8574)** | `SDA 23` / `SCL 22` | 5 V (from VIN/USB), addr `0x27` / `0x3F` | Row 1: `Welcome` or target bin; Row 2 fixed: `Can nang: <g> g` |
+| **Green Status LED (OK)** | `GPIO 13` | `220–330 Ω` series resistor → GND | Solid when Bin 3 is ready; blinks before first valid CB1 reading |
+| **Red Status LED (Full / Error)** | `GPIO 12` | `220–330 Ω` series resistor → GND | **Strapping pin:** cathode must go to GND (never pull high at boot); blinks on tray position loss (`needs_home`) |
 
-### 4.3. Đặc tả `ESP32-CAM` & Đồng bộ Wi-Fi ESP-NOW
+### 4.3. `ESP32-CAM` & ESP-NOW Wi-Fi Synchronization
 
-- **Cảm biến ảnh:** `OV2640`, độ phân giải mặc định `SVGA (800×600)`, `quality=10`, chạy 2 server độc lập: điều khiển HTTP trên cổng `:80` (`/status`, `/capture`, `/flash`, `/cam`) và luồng MJPEG trên cổng `:81` (`/stream`) để chụp ảnh không khóa luồng live.
-- **Chính sách Đèn Flash:** Tắt hoàn toàn tự nháy khi chụp (`/capture`); đèn flash chỉ bật/tắt khi người dùng chủ động gửi lệnh `/flash?on=1|0`.
-- **Cấu hình Wi-Fi 1 chạm (`firmware/tn_common/`):** Khi chưa có mạng, thiết bị phát SoftAP `TrashNet-ACT-XXXX` / `TrashNet-CAM-XXXX` (`192.168.4.1`) với Captive Portal tối giản. Khi nhập SSID/Password trên 1 mạch, mạch đó tự động phát gói **ESP-NOW (`TNWIFI1`)** quét toàn dải kênh `1..13` để đồng bộ Wi-Fi sang mạch còn lại.
+- **Image Sensor:** `OV2640`, default `SVGA (800×600)`, `quality=10`, running dual isolated HTTP servers: control API on port `:80` (`/status`, `/capture`, `/flash`, `/cam`) and MJPEG live stream on port `:81` (`/stream`) so captures never stall streaming.
+- **Flash Policy:** Automatic flash blink on `/capture` is disabled; LED flash toggles strictly via explicit `/flash?on=1|0` control.
+- **One-Tap Wi-Fi Provisioning (`firmware/tn_common/`):** Unconfigured boards broadcast SoftAP `TrashNet-ACT-XXXX` / `TrashNet-CAM-XXXX` (`192.168.4.1`) with a minimal captive portal. Submitting Wi-Fi credentials on one board automatically broadcasts an encrypted-format **ESP-NOW (`TNWIFI1`)** packet across all channels (`ch 1..13`) to provision the sibling board simultaneously.
 
 ---
 
-## 5. Đặc tả Giao diện Web Studio, Hiệu năng & Trợ năng
+## 5. Web Studio, Performance & Accessibility Specification
 
-Hệ thống gồm 2 ứng dụng web dùng chung hệ thiết kế **TrashNet Studio** (nền sáng Light-first `#F6F7F9` / `#FFFFFF`, 2 màu thương hiệu **Eco Teal `#0F766E`** + **Slate Navy `#1E293B`**, bo góc sắc nét `xs/sm` `3px–6px`, 100% icon SVG nội tuyến không dùng emoji, hỗ trợ đổi Dark/Light đồng bộ qua `localStorage`):
+Both web interfaces share the **TrashNet Studio** design system (Light-first `#F6F7F9` / `#FFFFFF`, 2-color brand palette **Eco Teal `#0F766E`** + **Slate Navy `#1E293B`**, sharp `xs/sm` radii `3px–6px`, 100% inline SVG icons with zero emojis, synced Dark/Light toggle via `localStorage`):
 
-| Ứng dụng | Cổng | Chức năng chính |
+| Application | Port | Capabilities |
 |---|---|---|
-| **TrashNet Smart Sorter** (`run_server.bat`) | `:8000` | 5 tab nghiệp vụ: **Live** (camera + hộp kết quả + điều khiển thủ công 4 ngăn/nắp/hất), **Lịch sử** (lưới ảnh + bảng log + Lightbox + xuất CSV), **Thống kê** (biểu đồ cột/donut + tổng khối lượng/VNĐ), **Thiết bị** (hiệu chuẩn servo, trim ngăn, tare/cal cân HX711, sao lưu cấu hình), **Cài đặt** |
-| **TrashNet Dataset Collector** (`run_collect.bat`) | `:8010` | Thu thập dataset chuẩn 7 lớp: tự dò IP ESP32-CAM, chụp (`Space`), YOLO tự đóng khung & dự đoán, sửa box trực tiếp trên Canvas hoặc mở **X-AnyLabeling (`X`)** tự đồng bộ `.json`, quản lý **Kho ảnh Raw** theo từng lớp |
+| **TrashNet Smart Sorter** (`run_server.bat`) | `:8000` | 5 views: **Live** (MJPEG viewfinder + AI verdict + manual 4-bin/lid/dump remote), **History** (Card Grid + Table + Lightbox + CSV export), **Stats** (Bar/Donut charts + weight/value totals), **Devices** (servo calibration, bin trim, HX711 tare/cal, config backup/restore), **Settings** |
+| **TrashNet Dataset Collector** (`run_collect.bat`) | `:8010` | 7-class dataset capture studio: auto-discovers ESP32-CAM IP, one-key capture (`Space`), YOLO auto-box & prediction, interactive 8-handle Canvas editor + 1-click **X-AnyLabeling (`X`)** round-trip sync, searchable **Raw Gallery** by class |
 
-### Thông số Hiệu năng (`/webperf`) & Trợ năng (`/a11y`) đã Kiểm chứng
+### Verified Performance (`/webperf`) & Accessibility (`/a11y`) Benchmarks
 
-| Chỉ số | Kết quả đo thực tế |
+| Metric | Measured Result |
 |---|---|
-| **Nén GZip an toàn (`SafeGZipMiddleware`)** | `base.css`: `32.1 KB → 6.4 KB (-80.0%)` · `/api/v1/history`: `37.3 KB → 5.4 KB (-85.5%)` · `history.js`: `10.6 KB → 3.4 KB (-68.1%)` · bỏ qua nén trên `/api/v1/events` (SSE) & `/api/v1/camera/stream` (MJPEG) |
-| **Chống giật & Tối ưu mạng LAN** | Loại bỏ 100% request thừa do SSE tick ở trang Lịch sử; Google Fonts tải non-blocking (không treo trang khi mất Internet); ảnh lịch sử `loading="lazy" decoding="async"` kèm kích thước cố định (`CLS = 0`) |
-| **Chuẩn Trợ năng WCAG 2.2 AA** | **12/12 cặp màu** Light & Dark vượt chuẩn tương phản `≥ 4.5:1` (`min 4.83:1`, `max 17.65:1`); đầy đủ `skip-link`, `aria-current="page"`, `aria-pressed`, `role="status"` / `aria-live`, Lightbox `role="dialog"` trả focus chuẩn bàn phím |
+| **Stream-Safe GZip (`SafeGZipMiddleware`)** | `base.css`: `32.1 KB → 6.4 KB (-80.0%)` · `/api/v1/history`: `37.3 KB → 5.4 KB (-85.5%)` · `history.js`: `10.6 KB → 3.4 KB (-68.1%)` · bypasses `/api/v1/events` (SSE) & `/api/v1/camera/stream` (MJPEG) |
+| **LAN & Render Optimization** | Eliminated 1 Hz SSE refetch thrashing on History view (`100%` reduction in idle queries); non-blocking Google Fonts (instant First Paint on offline LAN); `loading="lazy" decoding="async"` with explicit image dimensions (`CLS = 0`) |
+| **WCAG 2.2 AA Compliance** | **12/12 Light & Dark text/surface pairs pass `≥ 4.5:1`** (`min 4.83:1`, `max 17.65:1`); keyboard `skip-link`, `aria-current="page"`, `aria-pressed`, `role="status"` / `aria-live`, accessible `role="dialog"` Lightbox with focus restoration |
 
 ---
 
-## 6. Cấu trúc Dự án & Hướng dẫn Vận hành Nhanh
+## 6. Repository Layout & Quick Start
 
 ```text
 trashnet/
-├── server/                 # FastAPI backend (:8000), collect_app.py (:8010), web UI (ES modules)
+├── server/                 # FastAPI backend (:8000), collect_app.py (:8010), vanilla ES module web UI
 │   ├── models/             # trashnet-det.pt (YOLO11s 7-class) + det_metrics.json
-│   └── web/                # Giao diện TrashNet Studio (không cần bước build)
-├── firmware/               # Firmware ESP-IDF v5.4.4 (cam/, actuator/, tn_common/)
+│   └── web/                # TrashNet Studio frontend (no build step required)
+├── firmware/               # ESP-IDF v5.4.4 firmware (cam/, actuator/, tn_common/)
 ├── ml/                     # Active Learning (active_learning_7cls.py), degrade_detect.py, train_detect.py, eval_detect7.py
-├── data/dataset/           # Dataset thống nhất (raw/ 340 ảnh ESP32-CAM, labeled/, base/data.yaml)
-├── mobile/                 # Ứng dụng Flutter (Android/iOS)
-├── docs/                   # Sơ đồ Use Case, Workflow IoT, Mạch phần cứng (.png/.svg)
-└── shared/                 # labels.json (4 ngăn), device-api.md (hợp đồng HTTP/UDP/mDNS)
+├── data/dataset/           # Unified dataset (raw/ 340 ESP32-CAM photos, labeled/, base/data.yaml)
+├── mobile/                 # Flutter mobile app (Android/iOS)
+├── docs/                   # Use Case, IoT Workflow, and Circuit Wiring diagrams (.png/.svg)
+└── shared/                 # labels.json (4-bin schema), device-api.md (HTTP/UDP/mDNS contract)
 ```
 
-### Lệnh chạy nhanh (Windows)
+### Quick Start Commands (Windows)
 
 ```bat
-:: 1. Khởi chạy Server phân loại chính (http://localhost:8000)
+:: 1. Start the main TrashNet Sorter Server (http://localhost:8000)
 .\run_server.bat
 
-:: 2. Khởi chạy Server thu thập Dataset & gán nhãn (http://localhost:8010)
+:: 2. Start the Dataset Collector Studio (http://localhost:8010)
 .\run_collect.bat
 
-:: 3. Nạp firmware ESP32-CAM / ESP32 Actuator
+:: 3. Flash ESP32-CAM / ESP32 Actuator firmware
 .\firmware\flash.bat cam COM6
 .\firmware\flash.bat actuator COM7
 
-:: 4. Huấn luyện lại mô hình 2-stage chống học vẹt & tự cập nhật lên server
+:: 4. Run 2-stage anti-overfit retraining & deploy to server/models/trashnet-det.pt
 .\run_retrain.bat
 ```
 
-- Chi tiết giao thức HTTP/UDP/mDNS thiết bị: xem [`shared/device-api.md`](shared/device-api.md).
-- Giả lập phần cứng không cần mạch thật: `.\run_fake_devices.bat` hoặc mở `firmware/actuator/diagram.json` trên Wokwi.
+- Full device HTTP/UDP/mDNS API contract: [`shared/device-api.md`](shared/device-api.md).
+- Hardware simulation without physical boards: `.\run_fake_devices.bat` or open `firmware/actuator/diagram.json` in Wokwi.
 
 ---
 
-## 7. Bản quyền
+## 7. License
 
-Phát hành theo giấy phép [MIT License](LICENSE). Phát triển dựa trên nền tảng [garythung/trashnet](https://github.com/garythung/trashnet). Các thành phần bên thứ ba giữ nguyên giấy phép gốc: [Ultralytics YOLO](https://github.com/ultralytics/ultralytics) (AGPL-3.0), ESP-IDF (Apache-2.0), Flutter (BSD-3-Clause).
+Released under the [MIT License](LICENSE). Built upon [garythung/trashnet](https://github.com/garythung/trashnet). Third-party components retain their respective licenses: [Ultralytics YOLO](https://github.com/ultralytics/ultralytics) (AGPL-3.0), ESP-IDF (Apache-2.0), Flutter (BSD-3-Clause).
