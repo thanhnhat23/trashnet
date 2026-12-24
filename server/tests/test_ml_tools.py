@@ -10,7 +10,21 @@ sys.path.insert(0, str(ML))
 import al_review  # noqa: E402
 import eval_detect7 as ev  # noqa: E402
 
-NAMES = ["Battery", "Bio", "Glass", "Mask", "Metal", "Paper", "Plastic"]
+NAMES = ["Battery", "Electronic", "Mask", "Metal", "Paper", "Plastic"]
+
+
+def test_training_and_bin_order():
+    from detect_classes import CLASSES
+    from domain import labels
+    from services.detector import Detector
+    from collect_app import CLASS_TO_BIN
+    assert CLASSES == labels.DETECT_CLASSES == NAMES
+    detector = Detector()
+    for i, name in enumerate(NAMES):
+        assert detector.raw_index(name) == i
+        assert labels.bin_of(name) == CLASS_TO_BIN[i]
+    assert labels.bin_of("unknown") == 3
+    assert detector.raw_index("unknown") is None
 
 
 def _img(gt, pred):
@@ -21,21 +35,24 @@ def _img(gt, pred):
 
 
 def test_confusion_matrix_has_background_row_and_column():
-    images = [_img([(5, 0.3)], [(5, 0.3, 0.9)]),                    # Paper found
-              _img([(2, 0.3)], [(6, 0.3, 0.8)]),                    # Glass seen as Plastic
+    images = [_img([(4, 0.3)], [(4, 0.3, 0.9)]),                    # Paper found
+              _img([(2, 0.3)], [(5, 0.3, 0.8)]),                    # Mask seen as Plastic
               _img([(0, 0.3)], []),                                 # Battery missed
-              _img([], [(1, 0.7, 0.7)])]                            # Bio on an empty tray
-    m = ev.confusion(images, 7, 0.5)
-    assert m[5, 5] == 1 and m[2, 6] == 1 and m[0, 7] == 1 and m[7, 1] == 1 and m.sum() == 4
+              _img([], [(1, 0.7, 0.7)])]                            # Electronic on an empty tray
+    m = ev.confusion(images, 6, 0.5)
+    assert m[4, 4] == 1 and m[2, 5] == 1 and m[0, 6] == 1 and m[6, 1] == 1 and m.sum() == 4
     bm, bins = ev.collapse(m, NAMES)
-    assert bins == ["Paper", "Glass", "Other", "Plastic"]
-    assert bm[1, 3] == 1 and bm[0, 0] == 1                          # Glass->Plastic, Paper ok
+    assert bins == ["Paper", "E-waste", "Other", "Plastic"]
+    assert bm[2, 3] == 1 and bm[0, 0] == 1                          # Other -> Plastic, Paper correct
+    assert bm[1, 4] == 1 and bm[4, 1] == 1                          # Missed Battery, false Electronic
 
 
-def test_battery_seen_as_metal_is_a_class_error_but_not_a_bin_error():
-    images = [_img([(0, 0.3)], [(4, 0.3, 0.9)])] * 3
-    m = ev.confusion(images, 7, 0.5)
-    assert m[0, 4] == 3 and ev.collapse(m, NAMES)[0][2, 2] == 3     # both are bin 3 (Other)
+def test_battery_seen_as_metal_is_a_class_and_bin_error():
+    images = [_img([(0, 0.3)], [(3, 0.3, 0.9)])] * 3
+    m = ev.confusion(images, 6, 0.5)
+    assert m[0, 3] == 3
+    bm, bins = ev.collapse(m, NAMES)
+    assert bm[bins.index("E-waste"), bins.index("Other")] == 3
 
 
 def test_suggested_thresholds():
@@ -44,9 +61,9 @@ def test_suggested_thresholds():
     for _ in range(200):                                            # high confidence = right, low confidence = often wrong
         right = rng.random() < 0.5
         conf = rng.uniform(0.7, 0.99) if right else rng.uniform(0.15, 0.5)
-        pred_cls = 5 if (right or rng.random() < 0.2) else 6        # Paper truth; the wrong ones say Plastic
-        images.append(_img([(5, 0.3)], [(pred_cls, 0.3, conf)]))
-    conf, sweep = ev.best_conf(images, 7)
+        pred_cls = 4 if (right or rng.random() < 0.2) else 5        # Paper truth; the wrong ones say Plastic
+        images.append(_img([(4, 0.3)], [(pred_cls, 0.3, conf)]))
+    conf, sweep = ev.best_conf(images, 6)
     assert 0.1 <= conf <= 0.9 and len(sweep) > 10
     tau = ev.best_tau(images, NAMES, 0.1, target=0.95)
     assert tau["bin_accuracy"] >= 0.95 and tau["tau"] >= 0.5 and 0.3 < tau["coverage"] < 0.7
@@ -68,9 +85,9 @@ def test_pool_review_and_merge(tmp_path):
     al_review.cmd_pool(a)
     batch = review / "batch"
     assert (batch / "images" / "pool_a1.jpg").exists() and (batch / "images" / "empty_e1.jpg").exists()
-    assert (batch / "labels" / "pool_a1.txt").read_text().startswith("5 ")
+    assert (batch / "labels" / "pool_a1.txt").read_text().startswith("4 ")
     assert (batch / "labels" / "empty_e1.txt").read_text() == "" and "Battery" in (batch / "labels" / "classes.txt").read_text()
-    (batch / "labels" / "pool_a1.txt").write_text("2 0.4 0.4 0.2 0.2\n")       # the reviewer fixes Paper -> Glass
+    (batch / "labels" / "pool_a1.txt").write_text("2 0.4 0.4 0.2 0.2\n")       # the reviewer fixes Paper -> Mask
     al_review.cmd_merge(a)
     assert (data / "train" / "labels" / "al3_pool_a1.txt").read_text().startswith("2 ")
     assert (data / "train" / "images" / "al3_empty_e1.jpg").exists() and (data / "train" / "labels" / "al3_empty_e1.txt").read_text() == ""

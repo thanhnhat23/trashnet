@@ -12,9 +12,9 @@ from config import MODELS_DIR
 from domain import labels
 
 log = logging.getLogger("detect")
-DEFAULT_CONF = 0.30
+DEFAULT_CONF = 0.20
 DEFAULT_CONF_LOW = 0.08
-DEFAULT_TAU = 0.45
+DEFAULT_TAU = 0.35
 
 # (rgb image, min confidence) -> rows of (x1, y1, x2, y2, conf, class_index in labels.LABEL_IDS)
 DetectFn = Callable[[np.ndarray, float], Sequence[Sequence[float]]]
@@ -28,7 +28,7 @@ class Det:
     y2: int
     conf: float
     cls: int
-    raw: str = ""   # the model's own class name (Battery, Bio, Glass, Mask, Metal, Paper, Plastic); "" when unknown
+    raw: str = ""   # the model's own class name before bin mapping; "" when unknown
 
     @property
     def label(self) -> str:
@@ -40,6 +40,10 @@ class Det:
 
     def shifted(self, dx: int, dy: int) -> "Det":
         return Det(self.x1 + dx, self.y1 + dy, self.x2 + dx, self.y2 + dy, self.conf, self.cls, self.raw)
+
+    def passes(self, tau: float, overrides: Optional[dict] = None) -> bool:
+        threshold = (overrides or {}).get(self.raw)
+        return self.raw != "Other" and self.conf > 0 and self.conf >= (tau if threshold is None else threshold)
 
 
 def iou(a: Det, b: Det) -> float:
@@ -61,7 +65,7 @@ def class_scores(dets: Sequence[Det], target: Det, min_iou: float = 0.3) -> np.n
 
 
 def raw_scores(dets: Sequence[Det], target: Det, min_iou: float = 0.3) -> dict[str, float]:
-    """Same as class_scores but per RAW class of the model (7 classes), for tuning the training."""
+    """Same as class_scores but per RAW class of the model, for tuning the training."""
     out: dict[str, float] = {}
     for d in dets:
         if d.raw and (d is target or iou(d, target) >= min_iou):
@@ -70,11 +74,21 @@ def raw_scores(dets: Sequence[Det], target: Det, min_iou: float = 0.3) -> dict[s
 
 
 def best_detection(dets: Sequence[Det]) -> Optional[Det]:
-    """One object per tray: highest confidence, ties broken by area."""
+    """Highest-confidence box, with ties broken by area."""
     return max(dets, key=lambda d: (round(d.conf, 3), d.area), default=None)
 
 
-def vote_detections(per_frame: Sequence[Optional[Det]], weights: Sequence[float]):
+def distinct_detections(dets: Sequence[Det]) -> list[Det]:
+    """Keep separate objects while folding near-identical boxes with competing class labels."""
+    objects = []
+    for det in sorted(dets, key=lambda d: (round(d.conf, 3), d.area), reverse=True):
+        if all(iou(det, other) < 0.7 for other in objects):
+            objects.append(det)
+    return objects
+
+
+def vote_detections(per_frame: Sequence[Optional[Det]], weights: Sequence[float], tau: float = DEFAULT_TAU,
+                    overrides: Optional[dict] = None):
     """Weighted class vote over frames. Returns (label_probs, best_det_of_winning_class)."""
     score = np.zeros(len(labels.LABEL_IDS))
     for d, w in zip(per_frame, weights):
@@ -83,18 +97,23 @@ def vote_detections(per_frame: Sequence[Optional[Det]], weights: Sequence[float]
     total = score.sum()
     if total <= 0:
         return None, None
-    probs = score / total
-    win = int(np.argmax(score))
-    cands = [d for d in per_frame if d is not None and d.cls == win]
+    # A strict majority of confident frames beats even a very sharp outlier.
+    eligible = [d for d in per_frame if d is not None and d.passes(tau, overrides)]
+    counts = np.bincount([d.cls for d in eligible], minlength=len(score))
+    majority = counts.max() * 2 > len(per_frame)
+    probs = counts / counts.sum() if majority else score / total
+    win = int(np.argmax(probs))
+    source = eligible if majority else per_frame
+    cands = [d for d in source if d is not None and d.cls == win]
     best = max(cands, key=lambda d: d.conf)
-    # confidence of the winner = its mean per-frame confidence, scaled by how many frames agreed
-    agree = len(cands) / max(1, sum(d is not None for d in per_frame))
+    # Agreement is checked separately. Do not penalize 3/5 votes at 35% twice.
     raw_sum: dict[str, float] = {}
     for d in cands:
         if d.raw:
             raw_sum[d.raw] = raw_sum.get(d.raw, 0.0) + d.conf
     raw = max(raw_sum, key=raw_sum.get) if raw_sum else ""
-    best = Det(best.x1, best.y1, best.x2, best.y2, float(np.mean([d.conf for d in cands]) * (0.6 + 0.4 * agree)), win, raw)
+    mean = float(np.mean([d.conf for d in cands]))
+    best = Det(best.x1, best.y1, best.x2, best.y2, mean, win, raw)
     return probs, best
 
 
@@ -174,8 +193,13 @@ class Detector:
         out = []
         for row in rows:   # (x1, y1, x2, y2, conf, bin class[, raw class name])
             x1, y1, x2, y2, c, k = row[:6]
-            d = Det(int(max(0, x1)), int(max(0, y1)), int(min(w, x2)), int(min(h, y2)), float(c), int(k),
-                    str(row[6]) if len(row) > 6 else "")
+            raw = str(row[6]).strip() if len(row) > 6 else ""
+            if raw:
+                # Only named target classes may select a dedicated bin. Numeric
+                # indices can mean different things across model versions.
+                raw = labels.DETECT_NAMES.get(raw.casefold(), "Other")
+                k = labels.LABEL_IDS.index(labels.to_canonical(raw))
+            d = Det(int(max(0, x1)), int(max(0, y1)), int(min(w, x2)), int(min(h, y2)), float(c), int(k), raw)
             if d.area > 0:
                 out.append(d)
         return out
@@ -187,23 +211,21 @@ class Detector:
         return [d.shifted(x1, y1) for d in self.detect(sub, conf)]
 
     def raw_index(self, name: str) -> Optional[int]:
-        """Index of a raw class name in the model / data.yaml order (None when unknown)."""
-        for i, n in self._raw.items():
-            if n == name:
-                return i
-        names = self.metrics.get("classes") or []
+        """Pool labels use the current dataset order even with a legacy checkpoint."""
+        names = labels.DETECT_CLASSES
         return names.index(name) if name in names else None
 
     def info(self) -> dict:
         """What the web 'model' card shows: file, size, training metrics, thresholds, speed."""
         m = self.metrics
+        active = [self._raw[i] for i in sorted(self._raw)] or labels.DETECT_CLASSES
         try:
             st = self.model_path.stat()
             size_mb, mtime = round(st.st_size / 1e6, 1), st.st_mtime
         except OSError:
             size_mb, mtime = None, None
         return {"file": self.model_path.name, "size_mb": size_mb, "mtime": mtime, "loaded": self._model is not None,
-                "classes": [self._raw[i] for i in sorted(self._raw)] or m.get("classes", []), "source": m.get("source"),
+                "classes": [name for name in active if name in labels.DETECT_CLASSES or name.lower() in labels.LABEL_IDS], "source": m.get("source"),
                 "trained_at": m.get("trained_at"), "precision": m.get("precision"), "recall": m.get("recall"),
                 "val_images": m.get("val_images"), "imgsz": self.imgsz, "conf": self.conf,
                 "conf_low": self.conf_low, "tau": self.tau, "map50": m.get("map50"), "map50_95": m.get("map50_95"),

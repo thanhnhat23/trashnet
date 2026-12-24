@@ -1,4 +1,4 @@
-"""7 raw classes carried from the detector to the result, history, stats and CSV."""
+"""Detector classes carried from the detector to the result, history, stats and CSV."""
 import numpy as np
 
 from services.detector import Detector
@@ -6,7 +6,7 @@ from fake_devices import BLUE, GREEN
 
 
 def _det(rgb, conf):
-    """Fake YOLO that also names the raw class: blue -> Paper(5), green -> Glass(2, bin 2); a second box 'Plastic' on blue."""
+    """Fake YOLO that also names the raw class: blue -> Paper(4), green -> Electronic(1, bin 2); a second box 'Plastic' on blue."""
     bgr = rgb[:, :, ::-1].astype(int)
     mask = ((bgr.max(axis=2) - bgr.min(axis=2)) > 60).astype(np.uint8)
     if mask.sum() < 200:
@@ -16,7 +16,7 @@ def _det(rgb, conf):
     box = (xs.min(), ys.min(), xs.max(), ys.max())
     if b:
         return [(*box, 0.80, 0, "Paper"), (*box, 0.30, 3, "Plastic")]
-    return [(*box, 0.90, 1, "Glass")]
+    return [(*box, 0.90, 1, "Electronic")]
 
 
 def test_item_in_result_history_stats_csv(env):
@@ -30,17 +30,17 @@ def test_item_in_result_history_stats_csv(env):
     assert set(r["raw_scores"]) == {"Paper", "Plastic"} and r["raw_scores"]["Paper"] > r["raw_scores"]["Plastic"]
     env.devices.state.color = GREEN
     g = env.client.post("/sort/capture", json={}).json()
-    assert g["item"] == "Glass" and g["bin"] == 2
+    assert g["item"] == "Electronic" and g["bin"] == 2
 
     items = env.client.get("/history").json()
     by_item = items["stats"]["by_item"]
-    assert by_item["Paper"]["n"] == 1 and by_item["Glass"]["n"] == 1 and 0.7 < by_item["Paper"]["avg_conf"] <= 1
+    assert by_item["Paper"]["n"] == 1 and by_item["Electronic"]["n"] == 1 and 0.7 < by_item["Paper"]["avg_conf"] <= 1
     newest = items["items"][0]
-    assert newest["item"] == "Glass" and newest["raw_scores"]["Glass"] > 0.8
+    assert newest["item"] == "Electronic" and newest["raw_scores"]["Electronic"] > 0.8
 
     csv_text = env.client.get("/history/export.csv").content.decode("utf-8-sig")
     head, *rows = csv_text.strip().splitlines()
-    assert "item" in head and "score_Paper" in head and "score_Glass" in head and len(rows) == 2
+    assert "item" in head and "score_Paper" in head and "score_Electronic" in head and len(rows) == 2
 
 
 def test_old_database_without_item_columns_still_opens(tmp_path):

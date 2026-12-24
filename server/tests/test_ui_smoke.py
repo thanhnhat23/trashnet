@@ -25,6 +25,9 @@ def test_ui_flow(env):
             raise AssertionError(f"UI did not render: {errors}")
 
         env.devices.state.object = False
+        sensors = page.locator('.sensors')
+        sensors.get_by_text('12 cm', exact=True).wait_for()
+        assert '78 cm' in sensors.inner_text() and '0 g' in sensors.inner_text()
         page.get_by_text("Chụp khay trống").click()
         page.wait_for_selector(".toast")
         env.devices.state.object, env.devices.state.color = True, BLUE

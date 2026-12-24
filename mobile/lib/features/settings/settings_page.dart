@@ -22,10 +22,10 @@ class _SettingsPageState extends State<SettingsPage> {
   // (key, kind, name, tooltip, step, min, max, unit, advanced). kind: pct = 0..1 shown as %, num, bool.
   static const List<(String, String, List<SetField>)> sections = [
     ('Nhận diện', 'Model nhìn rác thế nào và khi nào thì coi là chắc chắn.', [
-      ('det_tau', 'pct', 'Độ chắc chắn tối thiểu', 'Model phải chắc tới mức này thì mới bỏ rác vào đúng ngăn; thấp hơn thì đưa vào ngăn Rác khác. Tăng: ít bỏ nhầm ngăn hơn nhưng nhiều rác vào Rác khác hơn. Nên đặt 40–55%.', 0.01, 0.0, 1.0, '', false),
-      ('det_conf', 'pct', 'Ngưỡng nhìn thấy vật', 'Từ mức này model mới coi là trên khay có vật. Thấp: nhạy hơn nhưng dễ báo nhầm bóng hoặc vết bẩn. Nên đặt 25–35%.', 0.01, 0.0, 1.0, '', false),
+      ('det_tau', 'pct', 'Độ chắc chắn tối thiểu', 'Giấy, pin và điện tử, nhựa chỉ vào ngăn riêng khi quá nửa số ảnh cùng xác nhận ngăn đó và đạt ngưỡng này. Vật chưa xác định vào ngăn 3. Mặc định 35%.', 0.01, 0.0, 1.0, '', false),
+      ('det_conf', 'pct', 'Ngưỡng nhìn thấy vật', 'Từ mức này model mới coi là trên khay có vật. Thấp: nhạy hơn nhưng dễ báo nhầm bóng hoặc vết bẩn. Mặc định 20%.', 0.01, 0.0, 1.0, '', false),
       ('presence_min_diff', 'num', 'Độ nhạy khay trắng', 'So với ảnh khay trống: lệch bao nhiêu mức xám thì coi là có vật (giấy trắng trên khay trắng). Nhỏ: nhạy hơn nhưng dễ nhầm khi ánh sáng đổi. Nên đặt 8–20.', 1, 1, 60, 'mức xám', false),
-      ('vote_frames', 'num', 'Số ảnh mỗi lần', 'Chụp ngần này ảnh rồi lấy kết quả theo đa số. Nhiều ảnh: chắc hơn nhưng chậm hơn. Nên đặt 3.', 1, 1, 7, 'ảnh', false),
+      ('vote_frames', 'num', 'Số ảnh mỗi lần', 'Chụp ngần này ảnh rồi lấy kết quả theo đa số. Nhiều ảnh: chắc hơn nhưng chậm hơn. Mặc định 5 ảnh, cần ít nhất 3 ảnh đồng ý.', 1, 1, 7, 'ảnh', false),
       ('blur_min', 'num', 'Độ nét tối thiểu', 'Ảnh kém nét hơn mức này thì chụp lại (tối đa 3 lần). Nếu máy chụp lại liên tục thì giảm xuống. Nên đặt 30–80.', 5, 0, 500, '', true),
       ('min_area_frac', 'pct', 'Kích thước vật tối thiểu', 'Tính theo phần trăm khung hình; vật nhỏ hơn bị bỏ qua. Nên đặt 1–3%.', 0.005, 0.0, 0.2, '', true),
     ]),

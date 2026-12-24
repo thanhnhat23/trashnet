@@ -18,7 +18,7 @@ DEFAULTS = {
     "cooldown_sec": 2.0,
     "job_timeout_sec": 30.0,
     "capture": {"res": "svga", "q": 10, "flash": False, "warmup": 2},
-    "vote_frames": 3,
+    "vote_frames": 5,
     "capture_from_stream": True,
     "blur_min": 40.0,
     "min_area_frac": 0.015,
@@ -27,6 +27,9 @@ DEFAULTS = {
     "det_conf": None,
     "det_conf_low": None,
     "det_tau": None,
+    # Null follows det_tau (or the detector's threshold). Keys are raw YOLO names.
+    "det_tau_by_class": {"Paper": 0.20, "Battery": 0.20, "Electronic": None,
+                         "Plastic": None, "Mask": None, "Metal": None},
     "presence_min_diff": 8,
     # anti false-detection on the tray background (detect mode)
     "det_min_area_frac": 0.004,   # a box smaller than this share of the frame is noise
@@ -36,7 +39,7 @@ DEFAULTS = {
     "al_pool": True,
     "al_pool_margin": 0.15,       # also save when the top-2 raw classes are closer than this
     # VND per kg for each bin; only bins with a scale (default: ewaste in bin 2) get a weight and a price.
-    "price_per_kg": {"paper": 0, "ewaste": 2000, "glass": 2000, "other": 0, "plastic": 0},
+    "price_per_kg": {"paper": 0, "ewaste": 2000, "other": 0, "plastic": 0},
 }
 
 

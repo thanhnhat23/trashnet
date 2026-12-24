@@ -44,7 +44,7 @@ class _StatsPageState extends State<StatsPage> {
       const SectionTitle('Theo loại rác'),
       Donut([for (final b in tnBins) (label: b.nameVi, value: ((by[b.id] ?? 0) as num).toInt(), color: b.color)]),
       if (((s!['by_item'] as Map?) ?? const {}).isNotEmpty) ...[
-        const SectionTitle('Theo lớp của model (7 lớp)'),
+        const SectionTitle('Theo lớp của model'),
         for (final e in (s!['by_item'] as Map).entries)
           Padding(
             padding: const EdgeInsets.symmetric(vertical: 2),

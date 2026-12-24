@@ -3,7 +3,7 @@
 Layout (YOLO style, so X-AnyLabeling / ml/al_review.py open it directly):
     al_pool/<name>.jpg   full frame
     al_pool/<name>.txt   the model's best guess as a YOLO label (class cx cy w h, normalised) - a starting point to correct
-    al_pool/<name>.json  why it was saved, the 7 raw scores, the decision
+    al_pool/<name>.json  why it was saved, the raw scores, the decision
     al_pool/empty/<name>.jpg + empty .txt   empty tray = pure background, teaches the model what is NOT an item
 """
 import json

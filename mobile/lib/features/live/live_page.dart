@@ -60,6 +60,8 @@ class _LivePageState extends State<LivePage> {
           final auto = appState.sort['auto'] == true;
           final idle = appState.sort['state'] == 'idle';
           final r = appState.result;
+          final frame = r?['frame'] as List?;
+          final boxes = r?['detections'] as List? ?? [if (r?['box'] != null) r!];
           final down = [
             for (final r in ['cam', 'actuator']) if (appState.devices[r]?['online'] != true) r == 'cam' ? 'ESP32-CAM' : 'Actuator'
           ];
@@ -74,7 +76,8 @@ class _LivePageState extends State<LivePage> {
                 color: Colors.black,
                 child: LayoutBuilder(builder: (_, c) => Stack(children: [
                   MjpegView(url: b.streamUrl, headers: b.headers),
-                  if (r?['box'] != null && r?['frame'] != null) _bbox(r!, c.maxWidth, c.maxHeight),
+                  if (frame != null)
+                    for (final d in boxes) _bbox(d as Map, frame, c.maxWidth, c.maxHeight),
                 ])),
               ),
             ),
@@ -198,9 +201,9 @@ class _LivePageState extends State<LivePage> {
         ),
       );
 
-  Widget _bbox(Map<String, dynamic> r, double w, double h) {
+  Widget _bbox(Map r, List frame, double w, double h) {
     final box = (r['box'] as List).map((e) => (e as num).toDouble()).toList();
-    final fr = (r['frame'] as List).map((e) => (e as num).toDouble()).toList();
+    final fr = frame.map((e) => (e as num).toDouble()).toList();
     final scale = (fr[0] / fr[1]) > (w / h) ? w / fr[0] : h / fr[1];
     final ox = (w - fr[0] * scale) / 2, oy = (h - fr[1] * scale) / 2;
     return Positioned(

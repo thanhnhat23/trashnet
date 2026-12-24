@@ -1,7 +1,7 @@
 """Request bodies for the REST API."""
 from typing import Any, Optional
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StrictBool
 
 
 class Heartbeat(BaseModel):
@@ -49,3 +49,7 @@ class ScaleCal(BaseModel):
 
 class FlashRequest(BaseModel):
     on: bool
+
+
+class EmptyTrayRequest(BaseModel):
+    confirmed_empty: StrictBool = False

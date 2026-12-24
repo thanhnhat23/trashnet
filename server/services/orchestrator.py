@@ -3,6 +3,7 @@ import asyncio
 import json
 import logging
 import time
+from dataclasses import replace
 from typing import Optional
 
 import cv2
@@ -59,9 +60,12 @@ class Orchestrator:
         if frame is None:
             return {"ok": False, "error": "bad image"}
         if self.c.detector.available:
-            det = self._locate(frame)
-            if det is None:
+            detections = self._locate(frame)
+            if not detections:
                 return {"ok": True, "has_object": False}
+            if len(detections) > 1:
+                return self._multiple_items(detections, frame, "upload")
+            det = detections[0]
             res = self._result(self._decide_det(det, None), self._box_of(det, frame), frame, "upload", False)
             self._attach_item(res, {det.raw: det.conf} if det.raw else {}, det.raw)
             return res
@@ -121,6 +125,22 @@ class Orchestrator:
                 frames.append(img)
         return frames
 
+    @staticmethod
+    def _obstructed(frames: list[np.ndarray]) -> bool:
+        return any(vision.hand_in_frame(f) for f in frames) or any(
+            vision.tray_moving(frames[0], f) for f in frames[1:])
+
+    async def _clear_before_sort(self, last: np.ndarray) -> bool:
+        # Inference can take long enough for someone to reach back in.
+        fresh = await self._stream_frames(1)
+        if not fresh:
+            cap = self.c.cfg.get("capture")
+            frame = vision.decode_jpeg(await self.c.cam.capture(cap["res"], cap["q"]))
+            if frame is None:
+                return False
+            fresh = [frame]
+        return self.auto and not self._obstructed([last, fresh[0]])
+
     async def _peek(self) -> Optional[np.ndarray]:
         """One frame for the auto loop: the live stream frame when fresh, else a capture."""
         hub = self.c.hub
@@ -145,17 +165,19 @@ class Orchestrator:
         for attempt in range(3):
             self._set("capture", attempt=attempt)
             frames = await self._grab(n, first if attempt == 0 else None)
+            if source == "auto" and self._obstructed(frames):
+                return {"ok": True, "has_object": False, "reason": "tray_obstructed"}
             self._set("presence")
             crops, boxes, sharp = [], [], []
             for f in frames:
                 box = None if force and not self.c.ref.ready else vision.find_object(
-                    f, self.c.ref, cfg.get("min_area_frac"))
+                    f, self.c.ref, cfg.get("min_area_frac"), tray_only=source == "auto")
                 if box is None and not force:
                     continue
                 crops.append(vision.crop_box(f, box))
                 boxes.append(box)
                 sharp.append(vision.sharpness(crops[-1]))
-            if not crops:
+            if not crops or (source == "auto" and len(crops) * 2 <= len(frames)):
                 return {"ok": True, "has_object": False}
             blurry = max(sharp) < cfg.get("blur_min")
             if not blurry:
@@ -172,6 +194,8 @@ class Orchestrator:
         best = int(np.argmax(sharp))
         result = self._result(decision, boxes[best], frames[best], source, blurry)
         self._attach_scores(result, [decision.probs.get(k, 0.0) for k in labels.LABEL_IDS])
+        if source == "auto" and not await self._clear_before_sort(frames[-1]):
+            return {"ok": True, "has_object": False, "reason": "tray_obstructed"}
         return await self._finish(result, crops[best], source)
 
     # ---- detection mode (YOLO bounding boxes) -----------------------------
@@ -182,41 +206,46 @@ class Orchestrator:
 
     SCORE_FLOOR = 0.02
 
-    def _locate(self, frame: np.ndarray, dets: Optional[list] = None) -> Optional[det_mod.Det]:
-        """Find the item: detector first; if silent, the change cue (works for white paper on a white tray)
+    def _locate(self, frame: np.ndarray, dets: Optional[list[det_mod.Det]] = None,
+                *, tray_only: bool = False) -> list[det_mod.Det]:
+        """Find items: detector first; if silent, the change cue (works for white paper on a white tray)
         proposes a region and the detector re-runs there with a low threshold. Cue-only hits become 'other'."""
         d, cfg = self.c.detector, self.c.cfg
         conf, low, _ = self._det_params()
         if dets is None:
             dets = d.detect(frame, conf)
-        best = det_mod.best_detection(self._plausible(frame, [x for x in dets if x.conf >= conf]))
-        if best is not None or not self.c.ref.ready:
-            return best
-        box = vision.find_object(frame, self.c.ref, cfg.get("min_area_frac"), int(cfg.get("presence_min_diff")))
+        candidates = self._plausible(frame, [x for x in dets if x.conf >= conf], tray_only=tray_only)
+        objects = det_mod.distinct_detections(candidates)
+        if objects or not self.c.ref.ready:
+            return objects
+        box = vision.find_object(frame, self.c.ref, cfg.get("min_area_frac"), int(cfg.get("presence_min_diff")),
+                                 tray_only=tray_only)
         if box is None:
-            return None
+            return []
         h, w = frame.shape[:2]
         px, py = int(box.w * 0.15), int(box.h * 0.15)
         roi = (max(0, box.x - px), max(0, box.y - py), min(w, box.x + box.w + px), min(h, box.y + box.h + py))
-        best = det_mod.best_detection(self._plausible(frame, d.detect_in(frame, roi, low)))
+        best = det_mod.best_detection(self._plausible(frame, d.detect_in(frame, roi, low), tray_only=tray_only))
         if best is not None:
-            return best
-        return det_mod.Det(box.x, box.y, box.x + box.w, box.y + box.h, 0.0, labels.LABEL_IDS.index(labels.FALLBACK))
+            return [best]
+        return [det_mod.Det(box.x, box.y, box.x + box.w, box.y + box.h, 0.0, labels.LABEL_IDS.index(labels.FALLBACK))]
 
-    def _plausible(self, frame: np.ndarray, dets: list) -> list:
+    def _plausible(self, frame: np.ndarray, dets: list, *, tray_only: bool = False) -> list:
         """Drop detections that are almost certainly the background: boxes that are tiny, boxes that cover the whole
-        tray, and weak boxes over a region that looks exactly like the empty-tray photo."""
+        tray, and boxes over a region that still looks like the empty-tray photo."""
         cfg = self.c.cfg
         h, w = frame.shape[:2]
         lo, hi, strong = float(cfg.get("det_min_area_frac")), float(cfg.get("det_max_area_frac")), float(cfg.get("det_bg_conf"))
         out = []
         for d in dets:
             frac = d.area / float(h * w)
-            if frac < lo or (frac > hi and d.conf < strong):
+            if frac < lo or frac > hi:
                 continue
-            if d.conf < strong and self.c.ref.ready and \
-                    vision.region_change(frame, self.c.ref, d.x1, d.y1, d.x2, d.y2) < max(3.0, 0.5 * float(cfg.get("presence_min_diff"))):
-                continue
+            if self.c.ref.ready:
+                # Even a confident prediction can be a permanent mark on the tray.
+                threshold = 1.0 if d.conf >= strong else max(3.0, 0.5 * float(cfg.get("presence_min_diff")))
+                if vision.region_change(frame, self.c.ref, d.x1, d.y1, d.x2, d.y2, tray_only=tray_only) < threshold:
+                    continue
             out.append(d)
         return out
 
@@ -224,9 +253,17 @@ class Orchestrator:
         h, w = frame.shape[:2]
         return vision.Box(det.x1, det.y1, det.x2 - det.x1, det.y2 - det.y1, det.area / float(h * w))
 
-    def _decide_det(self, det: det_mod.Det, probs: Optional[np.ndarray]) -> inference.Decision:
+    def _decide_det(self, det: det_mod.Det, probs: Optional[np.ndarray],
+                    frames: Optional[list[Optional[det_mod.Det]]] = None) -> inference.Decision:
         _, _, tau = self._det_params()
-        uncertain = det.conf < tau
+        thresholds = self.c.cfg.get("det_tau_by_class")
+        if frames:
+            # Battery and Electronic must each pass their own threshold before
+            # pooling votes for bin 2. Their mean has no single threshold.
+            votes = sum(d is not None and d.cls == det.cls and d.passes(tau, thresholds) for d in frames)
+            uncertain = votes * 2 <= len(frames)
+        else:
+            uncertain = not det.passes(tau, thresholds)
         label = labels.FALLBACK if uncertain else det.label
         if probs is None:
             probs = np.zeros(len(labels.LABEL_IDS))
@@ -240,27 +277,36 @@ class Orchestrator:
         for attempt in range(3):
             self._set("capture", attempt=attempt)
             frames = await self._grab(n, first if attempt == 0 else None)
+            if source == "auto" and self._obstructed(frames):
+                return {"ok": True, "has_object": False, "reason": "tray_obstructed"}
             self._set("detect")
             # one low-threshold pass per frame: used both to find the item and to score every bin
             t_det = time.perf_counter()
             alls = [self.c.detector.detect(f, self.SCORE_FLOOR) for f in frames]
             det_ms += (time.perf_counter() - t_det) * 1000.0
-            dets = [self._locate(f, a) for f, a in zip(frames, alls)]
-            if not any(dets):
+            objects = [self._locate(f, a, tray_only=source == "auto") for f, a in zip(frames, alls)]
+            most = max(range(len(objects)), key=lambda i: len(objects[i]))
+            if len(objects[most]) > 1:
+                result = self._multiple_items(objects[most], frames[most], source)
+                self.last = result
+                self.c.bus.publish("result", result)
+                return result
+            dets = [group[0] if group else None for group in objects]
+            # Presence and classification are separate: a fleeting cue must not
+            # dispatch bin 3, but a persistent unknown object still belongs there.
+            if not any(dets) or (source == "auto" and sum(d is not None for d in dets) * 2 <= len(frames)):
                 return {"ok": True, "has_object": False}
             sharp = [vision.sharpness(vision.crop_box(f, self._box_of(d, f) if d else None)) for f, d in zip(frames, dets)]
             blurry = max(sharp) < cfg.get("blur_min")
             if not blurry:
                 break
         weights = np.clip(sharp, 1.0, None)
-        probs, best = det_mod.vote_detections(dets, weights)
+        if blurry:
+            dets = [replace(d, conf=d.conf * 0.85) if d else None for d in dets]
+        probs, best = det_mod.vote_detections(dets, weights, self._det_params()[2], cfg.get("det_tau_by_class"))
         if best is None:  # only cue hits: something is on the tray but the model cannot name it
             best = next(d for d in dets if d is not None)
-        decision = self._decide_det(best, probs)
-        if blurry:
-            decision.confidence *= 0.85
-            if decision.confidence < self._det_params()[2]:
-                decision.uncertain, decision.label = True, labels.FALLBACK
+        decision = self._decide_det(best, probs, dets)
         idx = max((i for i, d in enumerate(dets) if d is not None), key=lambda i: sharp[i])
         box = self._box_of(best, frames[idx])
         result = self._result(decision, box, frames[idx], source, blurry)
@@ -279,8 +325,22 @@ class Orchestrator:
         self._attach_item(result, {k: v / wsum for k, v in raw.items()} if wsum else {}, best.raw)
         result["timing"] = {"detect_ms": round(det_ms / max(1, len(frames) * (attempt + 1)), 1), "frames": len(frames),
                             "total_ms": round((time.perf_counter() - t_cycle) * 1000.0)}
+        if source == "auto" and not await self._clear_before_sort(frames[-1]):
+            return {"ok": True, "has_object": False, "reason": "tray_obstructed"}
         self._pool_uncertain(frames[idx], result, best, source)
         return await self._finish(result, vision.crop_box(frames[idx], box), source)
+
+    def _multiple_items(self, detections: list[det_mod.Det], frame: np.ndarray, source: str) -> dict:
+        return {
+            "ok": True, "has_object": True, "mode": "detect", "source": source,
+            "frame": [frame.shape[1], frame.shape[0]], "ts": time.time(),
+            "dispatched": False,
+            "detections": [
+                {"box": [d.x1, d.y1, d.x2, d.y2], "item": d.raw or d.label,
+                 "label": d.label, "confidence": round(d.conf, 4)}
+                for d in detections
+            ],
+        }
 
     def _attach_scores(self, result: dict, scores) -> None:
         """Per-bin scores (0..1) and the gap between the two best, for the result card."""
@@ -308,16 +368,16 @@ class Orchestrator:
         except OSError as exc:
             log.warning("al_pool: %s", exc)
 
-    async def capture_empty(self) -> dict:
+    async def capture_empty(self, *, confirmed_empty: bool = False) -> dict:
         """Photo of the empty tray: becomes the change reference AND a negative training sample (the dataset has none)."""
         cap = self.c.cfg.get("capture")
         frame = vision.decode_jpeg(await self.c.cam.capture(cap["res"], cap["q"]))
         if frame is None:
             raise DeviceError("bad frame")
         found = []
-        if self.c.detector.available:
+        if self.c.detector.available and not confirmed_empty:
             found = [{"item": d.raw or d.label, "conf": round(d.conf, 3)} for d in self.c.detector.detect(frame, self._det_params()[0])]
-        if found:   # something is on the tray: do not teach the model that this is background
+        if found:   # ask the operator to verify the tray before saving a background sample
             return {"ok": False, "error": "tray_not_empty", "detections": found}
         self.c.ref.set(frame)
         self.c.save_reference(frame)
@@ -325,7 +385,7 @@ class Orchestrator:
         return {"ok": True, "saved": name, "pool": self.c.pool.counts()}
 
     def _attach_item(self, result: dict, raw: dict, voted: str = "") -> None:
-        """The model's own class for the item (7 classes, English names) and the score of every raw class.
+        """The model's own class for the item (English names) and the score of every raw class.
         item = what the model saw; label/bin = what the system decided. They differ when the decision was uncertain."""
         scores = {k: round(float(v), 4) for k, v in sorted(raw.items(), key=lambda kv: -kv[1])}
         item = voted if voted in scores else next(iter(scores), "")
@@ -357,19 +417,15 @@ class Orchestrator:
             "frame": [frame.shape[1], frame.shape[0]], "source": source,
             "dispatched": False, "job_id": "", "job_done": False, "ts": time.time(),
             "weighed": False, "weight_g": None, "price_vnd": None,   # filled when the bin has the load cell
-            "item": None, "item_conf": None, "raw_scores": {},       # the detector's own 7 classes (filled in detect mode)
+            "item": None, "item_conf": None, "raw_scores": {},       # the detector's own classes (filled in detect mode)
         }
 
-    async def _bin_full(self, bin_no: int) -> bool:
+    @staticmethod
+    def _bin_full(st: dict, bin_no: int) -> bool:
         """True when the actuator reports the target bin as full (per-bin flags, or bin1_full on old firmware)."""
-        st = await self._status(max_age=1.5)
         flags = st.get("full")
         if isinstance(flags, list) and 1 <= bin_no <= len(flags):
-            if flags[bin_no - 1]:   # never refuse an item on a stale flag: the bin may have been emptied a moment ago
-                st = await self._status(max_age=0)
-                flags = st.get("full") if st else None
-                return bool(isinstance(flags, list) and bin_no <= len(flags) and flags[bin_no - 1])
-            return False
+            return bool(flags[bin_no - 1])
         return bin_no == 1 and bool(st.get("bin1_full"))
 
     async def _dispatch(self, result: dict) -> None:
@@ -379,17 +435,25 @@ class Orchestrator:
         info = {"state": "sent", "job_id": "", "ms": 0}
         result["dispatch"] = info
         try:
-            if await self._bin_full(result["bin"]):
+            deadline = time.monotonic() + float(self.c.cfg.get("job_timeout_sec"))
+            while True:  # 409 busy (e.g. lid auto-open): retry until the deadline
+                st = await self._status(max_age=0)
+                if self._bin_full(st, result["bin"]):
+                    code, data = 409, {"error": "bin_full"}
+                    break
+                if st.get("lid_open") and st.get("state") == "idle":
+                    result["error"], info["state"] = "lid_open", "busy"
+                    return
+                code, data = await self.c.act.action(result["bin"], result["label"], result["name_vi"])
+                # Auto must observe the tray again after a busy response.
+                if result.get("source") == "auto" or code != 409 or data.get("error") != "busy" or time.monotonic() > deadline:
+                    break
+                await asyncio.sleep(1.0)
+            if data.get("error") == "bin_full":
                 result["error"], info["state"] = "bin_full", "bin_full"
                 self._full_bin = result["bin"]
                 self.c.bus.publish("alert", {"kind": "bin_full", "bin": result["bin"]})
                 return
-            deadline = time.monotonic() + float(self.c.cfg.get("job_timeout_sec"))
-            while True:  # 409 busy (e.g. lid auto-open): retry until the deadline
-                code, data = await self.c.act.action(result["bin"], result["label"], result["name_vi"])
-                if code != 409 or data.get("error") != "busy" or time.monotonic() > deadline:
-                    break
-                await asyncio.sleep(1.0)
             if code not in (200, 202):
                 err = data.get("error", f"actuator {code}")
                 result["error"], info["state"] = err, ("busy" if err == "busy" else "error")
@@ -503,18 +567,21 @@ class Orchestrator:
                     or (not detect_mode and not self.c.ref.ready)):
                 streak = 0
                 continue
-            if await self._full_blocks():     # the item stays on the tray until its bin is emptied
+            st = await self._status(max_age=0.35)
+            if st.get("lid_open") or st.get("state", "idle") != "idle" or await self._full_blocks():
                 streak = 0
                 continue
             try:
                 frame = await self._peek()
-                if frame is None:
+                if frame is None or vision.hand_in_frame(frame):
+                    streak, empty = 0, 0
                     continue
                 if detect_mode:
-                    box = self._locate(frame)
+                    present = bool(self._locate(frame, tray_only=True))
                 else:
-                    box = vision.find_object(frame, self.c.ref, self.c.cfg.get("min_area_frac"))
-                if box is None:
+                    present = vision.find_object(frame, self.c.ref, self.c.cfg.get("min_area_frac"),
+                                                 tray_only=True) is not None
+                if not present:
                     streak, empty = 0, empty + 1
                     if empty % 5 == 0 and self.c.ref.ready:
                         self.c.ref.update(frame)  # keep the empty-tray reference fresh
@@ -594,12 +661,12 @@ class Orchestrator:
         return {"ok": True, "restored": done}
 
     async def status_loop(self) -> None:
-        """Actuator monitor: the single poller of GET /status. 1 s idle, 250 ms while a job runs.
+        """Actuator monitor: poll every 350 ms with a viewer, 250 ms during a job.
         SSE gets a message only when something changed (plus a 5 s heartbeat)."""
         last_sig, last_pub = "", 0.0
         while True:
             fast = time.monotonic() < self._fast_until
-            await asyncio.sleep(0.25 if fast else 1.0)
+            await asyncio.sleep(0.25 if fast else 0.35 if self.c.bus.count else 1.0)
             if not self.c.registry.url("actuator") or (self.c.bus.count == 0 and not fast):
                 continue
             try:

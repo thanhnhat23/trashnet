@@ -30,7 +30,7 @@ def colour_classifier(images_rgb: list[np.ndarray]) -> np.ndarray:
             p[:] = 0.25
         else:
             r, g, b = img[mask].mean(axis=0)
-            target = "plastic" if r > 150 and g < 100 else "glass" if g > 120 and r < 100 else \
+            target = "plastic" if r > 150 and g < 100 else "ewaste" if g > 120 and r < 100 else \
                 "paper" if b > 150 else "other" if r > 150 and g > 150 else None
             if target is None:
                 p[:] = 0.25
@@ -51,6 +51,8 @@ def env(tmp_path):
     cfg = Settings(tmp_path / "settings.json")
     cfg.update({"cooldown_sec": 0.05, "vote_frames": 3})
     container = Container(cfg, Classifier(predict_fn=colour_classifier), HistoryRepo(tmp_path / "h.db", tmp_path / "t"))
+    # Keep local YOLO weights out of simulated cycles. Detection tests inject their own predictor.
+    container.detector.model_path = tmp_path / "unused.pt"
     app = create_app(container, network=False)
     port = free_port()
     server = _Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="error"))

@@ -5,7 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.responses import StreamingResponse
 
 from api.deps import require_key, tn
-from domain.schemas import FlashRequest
+from domain.schemas import EmptyTrayRequest, FlashRequest
 from services.device_clients import DeviceError
 
 router = APIRouter(prefix="/camera", tags=["camera"])
@@ -51,10 +51,10 @@ async def snapshot(request: Request):
 
 
 @router.post("/empty", dependencies=[Depends(require_key)])
-async def empty_tray(request: Request):
+async def empty_tray(request: Request, body: EmptyTrayRequest = EmptyTrayRequest()):
     """Photo of the empty tray: reference for the change cue + a background sample for the next training round."""
     try:
-        return await tn(request).orch.capture_empty()
+        return await tn(request).orch.capture_empty(confirmed_empty=body.confirmed_empty)
     except DeviceError as exc:
         raise HTTPException(502, str(exc))
 

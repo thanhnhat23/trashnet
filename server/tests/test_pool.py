@@ -12,7 +12,7 @@ def _bg_box(conf):
     return fn
 
 
-def test_weak_box_on_unchanged_background_is_dropped(env):
+def test_unchanged_background_never_dispatches_even_for_confident_boxes(env):
     st = env.devices.state
     st.object = False
     env.client.post("/camera/reference")
@@ -22,7 +22,7 @@ def test_weak_box_on_unchanged_background_is_dropped(env):
     assert r["ok"] and r["has_object"] is False          # looks like the empty tray: no item
     env.container.detector = Detector(predict_fn=_bg_box(0.90))
     r = env.client.post("/sort/capture", json={}).json()
-    assert r["has_object"] is True and r["item"] == "Paper"   # a confident box is trusted even without a visible change
+    assert r["ok"] and not r["has_object"] and not st.actions
 
 
 def test_oversized_and_tiny_boxes_are_dropped(env):
@@ -35,18 +35,18 @@ def test_oversized_and_tiny_boxes_are_dropped(env):
 
 
 def test_unsure_frame_goes_to_the_pool_with_a_yolo_label(env):
+    env.container.cfg.update({"det_tau_by_class": {"Paper": 0.60}})  # make the 0.35 prediction uncertain regardless of installed metrics
     env.devices.state.object = True
     env.devices.state.color = BLUE
     env.container.classifier._fn = None
-    env.container.detector = Detector(predict_fn=lambda rgb, c: [(100, 70, 220, 170, 0.35, 5 % 4, "Paper")] if c <= 0.35 else [])
-    env.container.detector.metrics = {"classes": ["Battery", "Bio", "Glass", "Mask", "Metal", "Paper", "Plastic"]}
+    env.container.detector = Detector(predict_fn=lambda rgb, c: [(100, 70, 220, 170, 0.35, 0, "Paper")] if c <= 0.35 else [])
     r = env.client.post("/sort/capture", json={}).json()
     assert r["uncertain"] and r["label"] == "other" and r.get("pooled") == "uncertain"
     pool = env.container.pool.root
     jpgs = list(pool.glob("*.jpg"))
     assert len(jpgs) == 1
     cls, cx, cy, w, h = jpgs[0].with_suffix(".txt").read_text().split()
-    assert cls == "5" and 0 < float(cx) < 1 and 0 < float(w) < 1                      # Paper = raw class 5
+    assert cls == "4" and 0 < float(cx) < 1 and 0 < float(w) < 1                      # Paper = raw class 4
     meta = json.loads(jpgs[0].with_suffix(".json").read_text())
     assert meta["why"] == "uncertain" and meta["raw_scores"]["Paper"] > 0.3
 
@@ -74,6 +74,23 @@ def test_capture_empty_tray(env):
     assert img.with_suffix(".txt").read_text() == ""                                # empty label file = background
     info = env.client.get("/info").json()
     assert info["pool"]["empty"] == 1 and "classes" in info["detector"]
+
+
+def test_confirm_empty_tray_after_false_detection(env):
+    env.devices.state.object = False
+    env.container.classifier._fn = None
+    env.container.detector = Detector(predict_fn=lambda rgb, c: [(20, 20, 120, 100, 0.40, 0, "Mask")])
+
+    blocked = env.client.post("/camera/empty").json()
+    assert blocked["error"] == "tray_not_empty" and blocked["detections"][0]["item"] == "Mask"
+    assert not env.container.ref.ready and env.container.pool.counts()["empty"] == 0
+
+    saved = env.client.post("/camera/empty", json={"confirmed_empty": True}).json()
+    assert saved["ok"] and saved["pool"]["empty"] == 1
+    assert env.container.ref_path.is_file()
+    sample = env.container.pool.root / "empty" / (saved["saved"] + ".txt")
+    assert sample.read_text() == ""
+    assert env.client.post("/sort/capture", json={}).json()["has_object"] is False
 
 
 def test_pool_is_capped(tmp_path):

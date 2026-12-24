@@ -4,6 +4,18 @@ import sqlite3
 from fake_devices import BLUE, GREEN
 
 
+def test_live_zero_band_preserves_item_and_missing_sensor(env):
+    st = env.devices.state
+    st.item_job, st.item_g = "job1", 1.5
+    for value in (-2.1, -2, -0.4, 0, 1.7, 2, 2.1, 250):
+        st.weight_g = value
+        data = env.client.get("/actuator/status").json()
+        assert data["weight_g"] == (0 if abs(value) <= 2 else value)
+        assert data["last_item_g"] == 1.5
+    st.scale_ok = False
+    assert env.client.get("/actuator/status").json()["weight_g"] is None
+
+
 def _sort(env, color):
     env.devices.state.object = True
     env.devices.state.color = color
@@ -15,11 +27,11 @@ def _ready(env):
     assert env.client.post("/camera/reference").json()["ok"]
 
 
-def test_glass_gets_weight_and_price(env):
+def test_ewaste_gets_weight_and_price(env):
     _ready(env)
     env.devices.state.item_g = 250.0
-    res = _sort(env, GREEN)                      # glass -> bin 2 (scale bin)
-    assert res["label"] == "glass" and res["weighed"] is True
+    res = _sort(env, GREEN)                      # ewaste -> bin 2 (scale bin)
+    assert res["label"] == "ewaste" and res["weighed"] is True
     assert res["weight_g"] == 250.0 and res["price_vnd"] == 500   # 0.25 kg * 2000 d/kg
     item = env.client.get("/history").json()["items"][0]
     assert item["weight_g"] == 250.0 and item["price_vnd"] == 500
@@ -40,7 +52,7 @@ def test_unweighable_item_is_null_not_zero(env):
 
 def test_price_is_editable(env):
     _ready(env)
-    env.client.patch("/settings", json={"values": {"price_per_kg": {"glass": 5000}}})
+    env.client.patch("/settings", json={"values": {"price_per_kg": {"ewaste": 5000}}})
     env.devices.state.item_g = 100.0
     assert _sort(env, GREEN)["price_vnd"] == 500
 
@@ -52,7 +64,7 @@ def test_stats_totals(env):
     _sort(env, BLUE)
     st = env.client.get("/history/stats").json()
     assert st["weight_g"] == 300.0 and st["price_vnd"] == 600 and st["weighed"] == 1
-    assert st["by_label_weight"]["glass"] == 300.0 and st["by_label_price"]["paper"] == 0
+    assert st["by_label_weight"]["ewaste"] == 300.0 and st["by_label_price"]["paper"] == 0
 
 
 def test_old_database_is_migrated(tmp_path):

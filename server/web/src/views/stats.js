@@ -21,7 +21,7 @@ export function mount(root) {
       h('h2', {}, 'Theo loại rác'),
       Donut(items),
       ...(Object.keys(s.by_item || {}).length ? [
-        h('h2', {}, 'Theo lớp của model (7 lớp)'),
+        h('h2', {}, 'Theo lớp của model'),
         h('table', { class: 'tbl' },
           h('thead', {}, h('tr', {}, ['Lớp', 'Số lần', 'Độ tin cậy TB', 'Không chắc'].map((t) => h('th', {}, t)))),
           h('tbody', {}, Object.entries(s.by_item).map(([k, v]) => h('tr', {},

@@ -7,7 +7,7 @@ from services.history_repo import HistoryRepo
 
 
 def test_labels_single_source():
-    assert labels.LABEL_IDS == ["paper", "glass", "other", "plastic"]
+    assert labels.LABEL_IDS == ["paper", "ewaste", "other", "plastic"]
     assert labels.bin_of("plastic") == 4
     assert labels.get("unknown")["id"] == "other"
 
@@ -28,6 +28,19 @@ def test_presence_detects_object_and_ignores_brightness_shift():
     box = vision.find_object(with_obj, ref)
     assert box is not None and 90 < box.x < 125 and 60 < box.y < 95
     assert 0.08 < box.area_frac < 0.2
+
+
+def test_shifted_rim_is_not_an_item_but_paper_inside_is():
+    tray = np.full((240, 320, 3), 180, np.uint8)
+    cv2.rectangle(tray, (20, 20), (300, 220), (60, 60, 60), 6)
+    cv2.drawMarker(tray, (160, 120), (100, 100, 100))
+    ref = vision.TrayReference()
+    ref.set(tray)
+    moved = np.roll(tray, (3, -5), axis=(0, 1))
+    assert vision.find_object(moved, ref, min_diff=8) is None
+    assert vision.region_change(moved, ref, 120, 80, 200, 160) < 1
+    moved[50:110, 80:160] = 194
+    assert vision.find_object(moved, ref, min_diff=8) is not None
 
 
 def test_sharpness_drops_when_blurred():
@@ -58,10 +71,10 @@ def test_vote_weights():
 
 def test_history_roundtrip(tmp_path):
     h = HistoryRepo(tmp_path / "h.db", tmp_path / "t")
-    h.add("glass", 0.9, False, "manual", np.zeros((50, 80, 3), np.uint8))
+    h.add("ewaste", 0.9, False, "manual", np.zeros((50, 80, 3), np.uint8))
     h.add("plastic", 0.5, True, "auto")
     st = h.stats()
-    assert st["total"] == 2 and st["by_label"]["glass"] == 1 and st["uncertain"] == 1
+    assert st["total"] == 2 and st["by_label"]["ewaste"] == 1 and st["uncertain"] == 1
     rows = h.list()
     assert rows[1]["thumb"].endswith("/thumb") and rows[0]["thumb"] == ""
     h.delete(rows[0]["id"])

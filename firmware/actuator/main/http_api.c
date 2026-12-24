@@ -31,9 +31,9 @@ static esp_err_t status_get(httpd_req_t *r) {
     if (s.last_item_job[0] && s.last_item_ok) snprintf(it, sizeof it, "%.1f", s.last_item_g10 / 10.0); else strcpy(it, "null");
     snprintf(b, sizeof b,
         "{%s,\"state\":\"%s\",\"job_id\":\"%s\",\"job_done\":%s,\"step\":\"%s\",\"position\":%d,\"cycles_since_home\":%d,"
-        "\"dist_full_cm\":%s,\"dist_lid_cm\":%s,\"bin1_full\":%s,\"lid_detected\":%s,\"needs_home\":%s,\"tray_lost\":%s,\"last_move\":{\"from\":%d,\"to\":%d,\"deg\":%d,\"ms\":%d},\"fill_cm\":[%s,%s,%s,%s],\"full\":[%s,%s,%s,%s],\"weight_g\":%s,\"scale_ok\":%s,\"scale_stable\":%s,\"scale_cal\":%s,\"scale_raw\":%d,\"last_item_g\":%s,\"last_item_job\":\"%s\",\"scale_bin\":%d,\"lid_bin\":%d,\"vbus_mv\":0,\"calib_ver\":%d,\"calib_saved\":%s,\"scale_saved\":%s,\"scale_rev\":%d}",
+        "\"dist_full_cm\":%s,\"dist_lid_cm\":%s,\"bin1_full\":%s,\"lid_detected\":%s,\"lid_open\":%s,\"needs_home\":%s,\"tray_lost\":%s,\"last_move\":{\"from\":%d,\"to\":%d,\"deg\":%d,\"ms\":%d},\"fill_cm\":[%s,%s,%s,%s],\"full\":[%s,%s,%s,%s],\"weight_g\":%s,\"scale_ok\":%s,\"scale_stable\":%s,\"scale_cal\":%s,\"scale_raw\":%d,\"last_item_g\":%s,\"last_item_job\":\"%s\",\"scale_bin\":%d,\"lid_bin\":%d,\"vbus_mv\":0,\"calib_ver\":%d,\"calib_saved\":%s,\"scale_saved\":%s,\"scale_rev\":%d}",
         c, state_name(s.state), s.job_id, s.job_done ? "true" : "false", s.step, s.position, s.cycles_since_home,
-        df, dl, s.bin1_full ? "true" : "false", s.lid_detected ? "true" : "false", s.needs_home ? "true" : "false", s.tray_lost ? "true" : "false",
+        df, dl, s.bin1_full ? "true" : "false", s.lid_detected ? "true" : "false", s.lid_open ? "true" : "false", s.needs_home ? "true" : "false", s.tray_lost ? "true" : "false",
         s.last_from, s.last_to, s.last_deg, s.last_ms,
         fill[1], fill[2], fill[3], fill[4],
         s.full[1] ? "true" : "false", s.full[2] ? "true" : "false", s.full[3] ? "true" : "false", s.full[4] ? "true" : "false",
@@ -59,6 +59,7 @@ static esp_err_t job_reply(httpd_req_t *r, int rc, const char *id) {
     if (rc == 0) { snprintf(b, sizeof b, "{\"job_id\":\"%s\"}", id); httpd_resp_set_status(r, "202 Accepted"); return tn_send_json(r, b); }
     if (rc == -1) { snprintf(b, sizeof b, "{\"error\":\"busy\",\"job_id\":\"%s\"}", id); httpd_resp_set_status(r, "409 Conflict"); return tn_send_json(r, b); }
     if (rc == -3) { httpd_resp_set_status(r, "409 Conflict"); return tn_send_json(r, "{\"error\":\"needs_home\"}"); }
+    if (rc == -4) { httpd_resp_set_status(r, "409 Conflict"); return tn_send_json(r, "{\"error\":\"bin_full\"}"); }
     return tn_send_err(r, "400 Bad Request", "args");
 }
 
@@ -152,7 +153,7 @@ static esp_err_t servo_post(httpd_req_t *r) {
     int rc = -2;
     const cJSON *lid = j ? cJSON_GetObjectItem(j, "lid") : NULL;
     if (jint(j, "dump", 0)) rc = act_submit_dump(id);
-    else if (cJSON_IsString(lid)) rc = act_submit_lid(!strcmp(lid->valuestring, "open"), id);
+    else if (cJSON_IsString(lid) && (!strcmp(lid->valuestring, "open") || !strcmp(lid->valuestring, "close"))) rc = act_submit_lid(!strcmp(lid->valuestring, "open"), id);
     else if (j && cJSON_GetObjectItem(j, "angle")) rc = act_submit_angle(CH_DUMP, jint(j, "angle", 4), id);
     else if (j && cJSON_GetObjectItem(j, "lid_angle")) rc = act_submit_angle(CH_LID, jint(j, "lid_angle", 10), id);
     cJSON_Delete(j);

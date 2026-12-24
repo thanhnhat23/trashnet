@@ -7,20 +7,18 @@ const SECTIONS = [
   {
     title: 'Nhận diện', desc: 'Model nhìn rác thế nào và khi nào thì coi là chắc chắn.',
     items: [
-      { key: 'det_tau', kind: 'pct', name: 'Độ chắc chắn tối thiểu', model: true,
-        tip: 'Model phải chắc tới mức này thì mới bỏ rác vào đúng ngăn; thấp hơn thì đưa vào ngăn Rác khác. Tăng: ít bỏ nhầm ngăn hơn nhưng nhiều rác vào Rác khác hơn. Nên đặt 40–55%.' },
       { key: 'det_conf', kind: 'pct', name: 'Ngưỡng nhìn thấy vật', model: true,
-        tip: 'Từ mức này model mới coi là trên khay có vật. Thấp: nhạy hơn nhưng dễ báo nhầm bóng hoặc vết bẩn. Cao: dễ bỏ sót vật nhỏ hoặc mờ. Nên đặt 25–35%.' },
+        tip: 'Từ mức này model mới coi là trên khay có vật. Thấp: nhạy hơn nhưng dễ báo nhầm bóng hoặc vết bẩn. Cao: dễ bỏ sót vật nhỏ hoặc mờ. Mặc định 20%.' },
       { key: 'presence_min_diff', kind: 'num', step: 1, min: 1, max: 60, name: 'Độ nhạy khay trắng', unit: 'mức xám',
         tip: 'So với ảnh khay trống: lệch bao nhiêu mức xám thì coi là có vật. Dùng khi model không thấy vật, ví dụ giấy trắng trên khay trắng. Nhỏ: nhạy hơn nhưng dễ nhầm khi ánh sáng đổi. Nên đặt 8–20.' },
       { key: 'vote_frames', kind: 'num', step: 1, min: 1, max: 7, name: 'Số ảnh mỗi lần', unit: 'ảnh',
-        tip: 'Mỗi lần phân loại chụp ngần này ảnh rồi lấy kết quả theo đa số. Nhiều ảnh: chắc hơn nhưng chậm hơn khoảng 0,1–0,3 giây mỗi ảnh. Nên đặt 3.' },
+        tip: 'Mỗi lần phân loại chụp ngần này ảnh rồi lấy kết quả theo đa số. Nhiều ảnh: chắc hơn nhưng chậm hơn khoảng 0,1–0,3 giây mỗi ảnh. Mặc định 5 ảnh, cần ít nhất 3 ảnh đồng ý.' },
       { key: 'blur_min', kind: 'num', step: 5, min: 0, max: 500, name: 'Độ nét tối thiểu', adv: true,
         tip: 'Ảnh kém nét hơn mức này thì chụp lại (tối đa 3 lần). Nếu máy chụp lại liên tục thì giảm xuống. Nên đặt 30–80.' },
       { key: 'min_area_frac', kind: 'pct', step: 0.005, max: 0.2, name: 'Kích thước vật tối thiểu', adv: true,
         tip: 'Tính theo phần trăm khung hình. Vật nhỏ hơn mức này bị bỏ qua (coi là bụi hoặc nhiễu). Nên đặt 1–3%.' },
-      { key: 'det_bg_conf', kind: 'pct', name: 'Tin cậy để bỏ qua kiểm tra nền', adv: true,
-        tip: 'Box có độ tin cậy thấp hơn mức này phải khác ảnh khay trống mới được tính là vật; nếu giống hệt khay trống thì coi là báo nhầm trên nền. Cần đã chụp khay trống. Nên đặt 50–70%.' },
+      { key: 'det_bg_conf', kind: 'pct', name: 'Ngưỡng nới lỏng kiểm tra nền', adv: true,
+        tip: 'Từ mức tin cậy này, vật ít tương phản vẫn được nhận nếu có thay đổi so với ảnh khay trống. Cần chụp khay trống trước. Nên đặt 50–70%.' },
       { key: 'det_min_area_frac', kind: 'pct', step: 0.001, max: 0.1, name: 'Box nhỏ nhất được tính', adv: true,
         tip: 'Box nhỏ hơn mức này (theo phần trăm khung hình) bị coi là nhiễu. Nên đặt 0,2–1%.' },
       { key: 'det_max_area_frac', kind: 'pct', step: 0.05, max: 1, name: 'Box lớn nhất được tính', adv: true,
@@ -111,9 +109,53 @@ export function mount(root) {
 
   const row = (it) => h('div', { class: 'set-row' }, h('div', { class: 'set-name' }, it.name, Tip(it.tip)), control(it));
 
+  function thresholdCard() {
+    const defaults = meta.defaults?.det_tau_by_class;
+    if (!defaults || !cfg.det_tau_by_class) {
+      return h('section', { class: 'set-card' }, row({ key: 'det_tau', kind: 'pct', model: true,
+        name: 'Ngưỡng chung', tip: 'Cập nhật server để chỉnh ngưỡng theo lớp.' }));
+    }
+    const names = { Paper: 'Giấy', Battery: 'Pin', Electronic: 'Điện tử', Plastic: 'Nhựa', Mask: 'Khẩu trang', Metal: 'Kim loại' };
+    const refresh = [];
+    const sync = () => { refresh.forEach(fn => fn()); dirty(); };
+    const slider = (name) => {
+      const key = name ? 'det_tau_by_class.' + name : 'det_tau';
+      const label = name ? names[name] || name : 'Ngưỡng chung';
+      const range = h('input', { type: 'range', min: 0, max: 100, step: 1, id: key });
+      const output = h('output', { class: 'mono val', for: key });
+      const follow = h('button', { class: 'chipbtn', 'aria-label': name ? label + ' theo ngưỡng chung' : 'Ngưỡng chung theo model',
+        onClick: () => { setK(cfg, key, null); sync(); } }, name ? 'Theo chung' : 'Theo model');
+      refresh.push(() => {
+        const value = getK(cfg, key);
+        const pct = Math.round(100 * (value ?? cfg.det_tau ?? meta.model?.det_tau ?? 0.35));
+        range.value = pct;
+        range.setAttribute('aria-valuetext', pct + '%');
+        output.textContent = pct + '%';
+        follow.classList.toggle('on', value == null);
+        follow.setAttribute('aria-pressed', String(value == null));
+      });
+      range.addEventListener('input', () => { setK(cfg, key, Number(range.value) / 100); sync(); });
+      return h('div', { class: 'set-row' },
+        h('label', { class: 'set-name', for: key }, label, name ? h('span', { class: 'muted' }, name) : null),
+        h('span', { class: 'ctl' }, range, output, follow));
+    };
+    const reset = h('button', { class: 'chipbtn', onClick: () => {
+      cfg.det_tau = null;
+      cfg.det_tau_by_class = { ...defaults };
+      sync();
+    } }, 'Khôi phục mặc định');
+    const card = h('section', { class: 'set-card thresholds' },
+      h('header', {}, h('div', {}, h('h3', {}, 'Ngưỡng theo lớp'), reset),
+        h('p', {}, 'Mỗi ảnh đạt ngưỡng được tính một phiếu. Cần quá nửa số ảnh cùng chọn một ngăn. Pin và điện tử cùng bỏ phiếu cho ngăn 2.')),
+      slider(null), Object.keys(defaults).map(slider),
+      h('p', { class: 'muted small' }, 'Khẩu trang và kim loại luôn vào ngăn 3. Ngưỡng hai lớp này chỉ ảnh hưởng đến mức chắc chắn và việc lưu ảnh cần xem lại.'));
+    refresh.forEach(fn => fn());
+    return card;
+  }
+
   /** What model is running: for the person tuning the training. */
   function modelCard() {
-    const m = meta.model;
+    const m = meta.detector;
     if (!m || !m.file) return null;
     const pc = (v) => (v == null ? '--' : `${(v * 100).toFixed(1)}%`);
     const when = m.mtime ? new Date(m.mtime * 1000).toLocaleDateString('vi-VN') : '--';
@@ -121,7 +163,7 @@ export function mount(root) {
     return h('section', { class: 'set-card' },
       h('header', {}, h('h3', {}, 'Model AI đang chạy'), h('p', {}, m.source || '')),
       line('File', `${m.file}${m.size_mb ? ` · ${m.size_mb} MB` : ''} · ${when}`),
-      line('Lớp (7)', (m.classes || []).join(', ') || '--'),
+      line(`Lớp (${m.classes?.length ?? 0})`, (m.classes || []).join(', ') || '--'),
       line('mAP50 / mAP50-95', `${pc(m.map50)} / ${pc(m.map50_95)}`),
       line('Precision / Recall', `${pc(m.precision)} / ${pc(m.recall)}`),
       line('Ảnh val', m.val_images ?? '--'),
@@ -151,7 +193,7 @@ export function mount(root) {
         adv.length ? h('details', { class: 'set-adv' }, h('summary', {}, 'Nâng cao'), adv.map(row)) : null);
     });
     cards.forEach((c, i) => { const d = c.querySelector('details'); if (d && open[i]) d.open = true; });
-    body.replaceChildren(h('h2', {}, 'Cài đặt'), modelCard(), ...cards,
+    body.replaceChildren(h('h2', {}, 'Cài đặt'), thresholdCard(), modelCard(), ...cards,
       h('section', { class: 'set-card' }, h('header', {}, h('h3', {}, 'Giao diện & bảo mật')),
         h('div', { class: 'set-row' }, h('div', { class: 'set-name' }, 'Chủ đề'), theme),
         h('div', { class: 'set-row' }, h('div', { class: 'set-name' }, 'API key',
@@ -165,7 +207,7 @@ export function mount(root) {
     meta = s._meta || {};
     const info = await api.get('/info').catch(() => ({}));
     meta.build = info.build;
-    meta.model = info.detector;
+    meta.detector = info.detector;
     meta.pool = info.pool;
     cfg = s;
     saved = JSON.stringify(values());

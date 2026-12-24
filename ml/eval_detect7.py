@@ -1,13 +1,13 @@
-"""Evaluate the 7-class detector on labelled photos and suggest the server thresholds (det_conf, det_tau).
+"""Evaluate the detector on labelled photos and suggest the server thresholds (det_conf, det_tau).
 
     python ml/eval_detect7.py                          val split of data/detect with the model the server uses
     python ml/eval_detect7.py --data data/review/done_X  --split ""   any YOLO folder (images/ + labels/) e.g. real tray photos
     python ml/eval_detect7.py --weights yolo_detect_new/weights/best.pt --device 0
 
 Reports (printed and written to data/review/eval_detect7.md + .json):
-  * per raw class (Battery, Bio, Glass, Mask, Metal, Paper, Plastic): precision / recall / F1 at the suggested det_conf
+  * per raw class (Battery, Electronic, Mask, Metal, Paper, Plastic): precision / recall / F1 at the suggested det_conf
   * the 7x7 confusion matrix, with a 'bg' row/column (missed objects / false detections on the background)
-  * the 4-bin confusion matrix: what really matters for the sorter (Paper, Glass, Other, Plastic)
+  * the 4-bin confusion matrix: what really matters for the sorter (Paper, E-waste, Other, Plastic)
   * det_conf: the confidence that gives the best macro-F1
   * det_tau: the lowest confidence from which the BIN decision is right >= --target of the time, and how many items it keeps
 Paste the two numbers into server/models/det_metrics.json ("conf", "tau") or into Settings in the web UI.
@@ -120,7 +120,7 @@ def best_tau(images: list, names: list[str], conf: float, target: float = 0.95, 
 # ---------------------------------------------------------------- command line
 
 def collect(a, names: list[str]) -> list[dict]:
-    from al_review import read_labels
+    from al_review import read_labels, prediction_arrays
     from ultralytics import YOLO
     base = a.data / a.split if a.split else a.data
     img_dir, lab_dir = base / "images", base / "labels"
@@ -129,12 +129,16 @@ def collect(a, names: list[str]) -> list[dict]:
         imgs = imgs[:a.limit]
     print(f"{len(imgs)} images in {img_dir}")
     model, out = YOLO(str(a.weights)), []
-    for path, r in zip(imgs, model.predict([str(p) for p in imgs], conf=0.05, iou=0.5, imgsz=a.imgsz, batch=16, device=a.device,
-                                           stream=True, verbose=False)):
-        gc, gb = read_labels(lab_dir / f"{path.stem}.txt")
-        b = r.boxes
-        out.append({"gt_cls": gc, "gt_box": gb, "pr_cls": b.cls.cpu().numpy().astype(int), "pr_box": b.xywhn.cpu().numpy(),
-                    "pr_conf": b.conf.cpu().numpy()})
+    # Ultralytics treats an explicit list of paths as a single in-memory batch.
+    batch_size = 4
+    for start in range(0, len(imgs), batch_size):
+        batch = imgs[start:start + batch_size]
+        results = model.predict([str(p) for p in batch], conf=0.05, iou=0.5, imgsz=a.imgsz,
+                                device=a.device, stream=True, verbose=False)
+        for path, r in zip(batch, results, strict=True):
+            gc, gb = read_labels(lab_dir / f"{path.stem}.txt")
+            pc, pb, confidence = prediction_arrays(r, names)
+            out.append({"gt_cls": gc, "gt_box": gb, "pr_cls": pc, "pr_box": pb, "pr_conf": confidence})
     return out
 
 

@@ -1,5 +1,5 @@
 """Device registry, heartbeats and settings."""
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, HTTPException, Request
 
 from api.deps import require_key, tn
 from domain.schemas import Heartbeat, ManualDevice, SettingsPatch
@@ -55,13 +55,19 @@ def _settings_meta(c) -> dict:
     except Exception:  # noqa: BLE001
         pass
     keep = ("auto_interval_sec", "cooldown_sec", "vote_frames", "blur_min", "min_area_frac", "presence_min_diff",
-            "capture", "capture_from_stream", "job_timeout_sec")
+            "capture", "capture_from_stream", "job_timeout_sec", "det_tau_by_class")
     return {"detect_mode": d.available, "model": model, "defaults": {k: DEFAULTS[k] for k in keep}}
 
 
 @router.patch("/settings", dependencies=[Depends(require_key)])
 async def patch_settings(request: Request, body: SettingsPatch):
     c = tn(request)
+    thresholds = body.values.get("det_tau_by_class", {})
+    if not isinstance(thresholds, dict) or thresholds.keys() - c.cfg.get("det_tau_by_class").keys():
+        raise HTTPException(422, "Danh sách lớp nhận diện không hợp lệ.")
+    for value in [body.values.get("det_tau"), *thresholds.values()]:
+        if value is not None and (type(value) not in (float, int) or not 0 <= value <= 1):
+            raise HTTPException(422, "Ngưỡng phân loại phải từ 0% đến 100%.")
     c.cfg.update(body.values)
     return c.cfg.snapshot(hide_secrets=True)
 

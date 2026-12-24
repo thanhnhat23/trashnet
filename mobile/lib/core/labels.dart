@@ -13,9 +13,9 @@ class TnBin {
 }
 
 const List<TnBin> tnBins = [
-  TnBin(id: 'paper', bin: 1, nameVi: 'Giấy', nameEn: 'Paper', color: Color(0xFF2563EB), tips: 'Giấy báo, sách vở, hộp bìa, cốc giấy sạch. Giữ khô ráo.'),
-  TnBin(id: 'glass', bin: 2, nameVi: 'Thủy tinh', nameEn: 'Glass', color: Color(0xFF0891B2), tips: 'Chai lọ, hũ thủy tinh. Rửa sạch cặn, tránh làm vỡ.'),
-  TnBin(id: 'other', bin: 3, nameVi: 'Rác khác', nameEn: 'Other', color: Color(0xFFD97706), tips: 'Kim loại, pin, rác hữu cơ và rác không tái chế khác.'),
+  TnBin(id: 'paper', bin: 1, nameVi: 'Giấy', nameEn: 'Paper', color: Color(0xFF2563EB), tips: 'Giấy báo, sách vở, hộp giấy, cốc giấy sạch. Giữ khô ráo.'),
+  TnBin(id: 'ewaste', bin: 2, nameVi: 'Pin & Điện tử', nameEn: 'Battery & Electronic', color: Color(0xFF0891B2), tips: 'Pin các loại, chip, RAM, bo mạch IoT và linh kiện điện tử hỏng.'),
+  TnBin(id: 'other', bin: 3, nameVi: 'Rác khác', nameEn: 'Other', color: Color(0xFFD97706), tips: 'Khẩu trang, kim loại và các loại rác thải sinh hoạt khác.'),
   TnBin(id: 'plastic', bin: 4, nameVi: 'Nhựa', nameEn: 'Plastic', color: Color(0xFF059669), tips: 'Chai nhựa, nắp chai, cốc nhựa. Làm sạch và làm dẹp.'),
 ];
 

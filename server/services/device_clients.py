@@ -71,7 +71,13 @@ class ActuatorClient(_Base):
 
     async def status(self) -> dict:
         r = await self.request("GET", "/status", timeout=2.5)
-        return r.json()
+        status = r.json()
+        # Suppress HX711 zero drift only on the live total. The board still
+        # computes before/after deltas and calibration from unmodified samples.
+        grams = status.get("weight_g")
+        if status.get("scale_ok") and isinstance(grams, (int, float)) and abs(grams) <= 2.0:
+            status["weight_g"] = 0.0
+        return status
 
     async def action(self, bin_no: int, label: str, name: str = "") -> tuple[int, dict]:
         r = await self.request("POST", "/action", json_body={"bin": bin_no, "label": label, "name": name})

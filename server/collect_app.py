@@ -33,6 +33,7 @@ from pydantic import BaseModel
 from api import camera as camera_api
 from api import devices as devices_api
 from config import Settings
+from domain.labels import DETECT_CLASSES as CLASSES
 from services import discovery, vision
 from services.device_clients import CameraClient, DeviceError, StreamHub
 from services.event_bus import EventBus
@@ -51,8 +52,7 @@ RAW_DIR = DATASET_DIR / "raw"
 LABELED_DIR = DATASET_DIR / "labeled"
 XANY_STAGE_DIR = DATASET_DIR / "xany_stage"
 
-CLASSES = ["Battery", "Electronic", "Glass", "Mask", "Metal", "Paper", "Plastic"]
-CLASS_TO_BIN = {0: 2, 1: 2, 2: 3, 3: 3, 4: 3, 5: 1, 6: 4}
+CLASS_TO_BIN = {0: 2, 1: 2, 2: 3, 3: 3, 4: 1, 5: 4}
 BIN_NAMES = {1: "Ngăn 1 · Giấy", 2: "Ngăn 2 · Pin & Điện tử", 3: "Ngăn 3 · Rác khác", 4: "Ngăn 4 · Nhựa"}
 NAME_TO_NEW_ID = {n.lower(): i for i, n in enumerate(CLASSES)}
 
@@ -179,15 +179,17 @@ def run_auto_predict(ct: CollectorContainer, jpeg_bytes: bytes, conf_thres: floa
             [int(c) for c in res.boxes.cls.cpu().tolist()],
         ):
             raw_name = str(model_names.get(raw_cid, "")).lower()
-            cid = NAME_TO_NEW_ID.get(raw_name, raw_cid if 0 <= raw_cid < len(CLASSES) else 5)
+            cid = NAME_TO_NEW_ID.get(raw_name)
+            if cid is None:
+                continue
             bno = CLASS_TO_BIN[cid]
             boxes_out.append({
                 "cls_id": cid, "cls_name": CLASSES[cid], "bin_no": bno, "bin_name": BIN_NAMES[bno],
-                "conf": round(float(cf), 4), "draft": raw_name in ("bio", "glass"),
+                "conf": round(float(cf), 4), "draft": False,
                 "x1": round(max(0.0, min(1.0, x1)), 4), "y1": round(max(0.0, min(1.0, y1)), 4),
                 "x2": round(max(0.0, min(1.0, x2)), 4), "y2": round(max(0.0, min(1.0, y2)), 4),
             })
-    if not boxes_out:
+    if res.boxes is None or len(res.boxes) == 0:
         boxes_out = fallback_contour_box(img)
 
     token = uuid.uuid4().hex[:12]
@@ -282,7 +284,9 @@ def read_xany_json(json_path: Path, w: int, h: int) -> list[dict[str, Any]]:
         y1, y2 = max(0.0, min(ys)), min(1.0, max(ys))
         if (x2 - x1) < 0.008 or (y2 - y1) < 0.008:
             continue
-        cid = name_to_id.get(str(sh.get("label", "")).lower(), 5)
+        cid = name_to_id.get(str(sh.get("label", "")).lower())
+        if cid is None:
+            continue
         bno = CLASS_TO_BIN[cid]
         out.append({
             "cls_id": cid, "cls_name": CLASSES[cid], "bin_no": bno, "bin_name": BIN_NAMES[bno],
@@ -567,7 +571,7 @@ def create_collect_app(http_port: int = 8010, network: bool = True) -> FastAPI:
 
     @app.get("/", response_class=HTMLResponse)
     async def index():
-        return Response(COLLECT_HTML, media_type="text/html; charset=utf-8", headers={"Cache-Control": "no-store"})
+        return Response(COLLECT_HTML.replace("__CLASSES__", json.dumps(CLASSES)), media_type="text/html; charset=utf-8", headers={"Cache-Control": "no-store"})
 
     return app
 
@@ -876,7 +880,7 @@ COLLECT_HTML = r"""<!doctype html>
     .box-row-left { display: flex; align-items: center; gap: 8px; }
     .box-row-meta { font-size: 11.5px; color: var(--text-2); font-family: var(--font-mono); }
 
-    /* 7-Class Selector Grid */
+    /* 6-Class Selector Grid */
     .cls-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
     .cls-btn {
       display: flex; align-items: center; justify-content: space-between; gap: 6px;
@@ -1076,7 +1080,7 @@ COLLECT_HTML = r"""<!doctype html>
             <div class="kbd-list">
               <span class="kbd-item"><kbd>Space</kbd> Chụp</span>
               <span class="kbd-item"><kbd>Enter</kbd> Lưu</span>
-              <span class="kbd-item"><kbd>1–7</kbd> Lớp</span>
+              <span class="kbd-item"><kbd>1–6</kbd> Lớp</span>
               <span class="kbd-item"><kbd>R</kbd> Vẽ box</span>
               <span class="kbd-item"><kbd>X</kbd> X-AnyLabeling</span>
               <span class="kbd-item"><kbd>Del</kbd> Xóa</span>
@@ -1230,10 +1234,10 @@ COLLECT_HTML = r"""<!doctype html>
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
   <script>
-    const CLASSES = ["Battery","Electronic","Glass","Mask","Metal","Paper","Plastic"];
+    const CLASSES = __CLASSES__;
     // Zero violet/purple — high-contrast technical palette
-    const COLORS  = ["#06B6D4","#0284C7","#14B8A6","#E11D48","#D97706","#2563EB","#10B981"];
-    const BINS    = {0:"Ngăn 2",1:"Ngăn 2",2:"Ngăn 3",3:"Ngăn 3",4:"Ngăn 3",5:"Ngăn 1",6:"Ngăn 4"};
+    const COLORS  = ["#06B6D4","#0284C7","#E11D48","#D97706","#2563EB","#10B981"];
+    const BINS    = {0:"Ngăn 2",1:"Ngăn 2",2:"Ngăn 3",3:"Ngăn 3",4:"Ngăn 1",5:"Ngăn 4"};
 
     const ICON_CHECK = '<svg class="svg-ic sm" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>';
     const ICON_EDIT  = '<svg class="svg-ic sm" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>';
@@ -1241,7 +1245,7 @@ COLLECT_HTML = r"""<!doctype html>
 
     const $ = id => document.getElementById(id);
     const cv = $('cv'), ctx = cv.getContext('2d');
-    let imgObj = null, token = null, boxes = [], selIdx = -1, edited = false, activeCls = 6;
+    let imgObj = null, token = null, boxes = [], selIdx = -1, edited = false, activeCls = 5;
     let flashOn = false, drawForce = false, drag = null, cursor = null, toastTimer = null;
     let activeTab = 'collect', rawFilter = 'all', latestCounts = null, rawItemsCache = [];
 
@@ -1515,7 +1519,7 @@ COLLECT_HTML = r"""<!doctype html>
       $('cv').style.display = 'block';
       $('backLiveRow').style.display = 'block';
       $('stageBadge').classList.add('captured');
-      $('stageBadgeText').textContent = 'ĐÃ CHỤP · Kéo đỉnh để chỉnh khung, bấm 1–7 đổi lớp hoặc X mở X-AnyLabeling';
+      $('stageBadgeText').textContent = 'ĐÃ CHỤP · Kéo đỉnh để chỉnh khung, bấm 1–6 đổi lớp hoặc X mở X-AnyLabeling';
       $('saveOkBtn').style.display = edited ? 'none' : 'inline-flex';
       $('saveFixBtn').style.display = edited ? 'inline-flex' : 'none';
 
@@ -1680,7 +1684,7 @@ COLLECT_HTML = r"""<!doctype html>
       else if(e.key === 'r' || e.key === 'R'){ if(token) $('drawModeBtn').click(); }
       else if(e.key === 'x' || e.key === 'X'){ if(token && !$('xanyBtn').disabled) openXAny(); }
       else if((e.code === 'Delete' || e.code === 'Backspace') && selIdx >= 0){ e.preventDefault(); $('delBoxBtn').click(); }
-      else if(e.key >= '1' && e.key <= '7'){ pickClass(parseInt(e.key,10) - 1); }
+      else if(e.key >= '1' && e.key <= '6'){ pickClass(parseInt(e.key,10) - 1); }
     };
 
     buildClsGrid();

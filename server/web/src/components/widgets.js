@@ -42,6 +42,14 @@ function dispatchLine(r, sort) {
 export function ResultCard(r, sort) {
   if (!r) return h('div', { class: 'res-card muted' }, 'Chưa có kết quả.');
   if (r.has_object === false) return h('div', { class: 'res-card muted' }, 'Khay trống');
+  if (r.detections?.length > 1) {
+    return h('div', { class: 'res-card' },
+      h('strong', {}, `Phát hiện ${r.detections.length} món`),
+      h('div', { class: 'raw-chips' },
+        r.detections.map((d) => h('span', { class: 'chip' }, `${d.item} ${pctText(d.confidence)}`))),
+      r.source === 'upload' ? null : h('div', { class: 'verdict warn' },
+        'Khay đang giữ các món. Hãy để lại một món để phân loại.'));
+  }
   const b = store.bin(r.label);
   const scores = r.scores || r.probs || {};
   const rows = store.get().labels.map((x) => ({ ...x, v: Number(scores[x.id] || 0) })).sort((x, y) => y.v - x.v);
@@ -70,11 +78,11 @@ export function ResultCard(r, sort) {
 
 const pctText = (v) => (v > 0 && v < 0.01 ? '<1%' : `${Math.round(v * 100)}%`);
 
-/** What the model itself saw (its 7 raw classes, English names) next to what the system decided: for tuning the training. */
+/** What the model itself saw (its raw classes, English names) next to what the system decided: for tuning the training. */
 function rawLines(r) {
   const raw = Object.entries(r.raw_scores || {}).sort((a, b) => b[1] - a[1]);
   if (!r.item && !raw.length) return null;
-  return h('div', { class: 'raw', title: 'Điểm của từng lớp gốc của model YOLO (7 lớp), dùng để điều chỉnh việc huấn luyện' },
+  return h('div', { class: 'raw', title: 'Điểm của từng lớp gốc của model YOLO, dùng để điều chỉnh việc huấn luyện' },
     r.item ? h('div', { class: 'raw-item' }, h('b', {}, `${r.item} ${pctText(r.item_conf || 0)}`), h('span', { class: 'muted' }, ' · lớp model nhìn thấy')) : null,
     raw.length > 1 ? h('div', { class: 'raw-chips' }, raw.map(([k, v]) => h('span', { class: `chip ${k === r.item ? 'win' : ''}` }, `${k} ${pctText(v)}`))) : null);
 }

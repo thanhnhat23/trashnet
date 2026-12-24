@@ -96,7 +96,7 @@
   <!-- Step 3 -->
   <rect x="720" y="334" width="288" height="68" rx="8" fill="#FFFFFF" stroke="#D97706" stroke-width="1.8"/>
   <text x="864" y="362" class="box-t">B3. AI nhận diện loại rác</text>
-  <text x="864" y="383" class="box-s">Giấy • Thủy tinh • Rác khác • Nhựa</text>
+  <text x="864" y="383" class="box-s">Giấy • Pin &amp; Điện tử • Rác khác • Nhựa</text>
 
   <!-- Step 4 -->
   <rect x="720" y="438" width="288" height="58" rx="8" fill="#FFFFFF" stroke="#D97706" stroke-width="1.8"/>

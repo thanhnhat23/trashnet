@@ -119,7 +119,7 @@ export function mount(root) {
   /* ---- load cell card: live weight, tare, calibration with a known mass, price per kg ---- */
   const scaleBox = h('div', { class: 'panel' });
   let price = 2000, calGrams = 500, scaleKey = '';
-  api.get('/settings').then((s) => { price = (s.price_per_kg || {}).ewaste ?? (s.price_per_kg || {}).glass ?? 2000; renderScale(true); }).catch(() => {});
+  api.get('/settings').then((s) => { price = (s.price_per_kg || {}).ewaste ?? 2000; renderScale(true); }).catch(() => {});
 
   const scaleCall = (path, body, ok) => async () => {
     try { await api.post(path, body); toast(ok); } catch (e) { toast(e.message); }

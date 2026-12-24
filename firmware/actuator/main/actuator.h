@@ -53,6 +53,7 @@ typedef struct {
     bool last_item_ok;         /* last_item_g10 is valid (otherwise the item could not be weighed) */
     int last_item_g10;
     char last_item_job[9];     /* job that weighed it; empty when the last job did not weigh */
+    bool lid_open;  /* commanded position, no feedback switch */
     bool bin1_full, lid_detected, needs_home, tray_lost;   /* tray_lost: position unknown, sorting blocked until Home is set */
     bool cb1_valid;            /* CB1 has produced at least one echo since boot */
     bool cb1_fault;            /* CB1 has had no echo for CB1_FAULT_MISSES readings in a row */

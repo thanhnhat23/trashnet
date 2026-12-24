@@ -1,14 +1,14 @@
 r"""Prepare OV2640 domain-adaptation datasets with anti-overfitting & anti-forgetting safeguards.
 
 Key anti-overfitting design:
-  1. Merges both `autolabel/` and newly captured `collected/` OV2640 samples.
+  1. Reads reviewed OV2640 samples from data/dataset/labeled/.
   2. Uses strided 4-frame group blocks (3 train : 1 val) so all sessions/angles appear in both splits
      without adjacent-frame leakage.
-  3. Retains a large, balanced 7-class general pool (~6,000 images from data/detect/train: 65% clean + 35% degraded)
+  3. Retains a large, balanced 6-class general pool (up to 4,200 images from base/train, 30% degraded)
      and caps real-image oversampling at x2 (never x6) so the model cannot memorize white-tray backgrounds
      or forget items already in the original dataset.
-  4. Validates checkpoint selection on `val_mixed` (`val_real` x2 + `data/detect/val` 178 images) so `best.pt`
-     must perform well on BOTH real OV2640 images AND all 7 original dataset classes.
+  4. Validates checkpoint selection on `val_mixed` (`val_real` x2 + `base/val`) so `best.pt`
+     must perform well on BOTH real OV2640 images AND all 6 original dataset classes.
 
 Usage:
     .\server\.venv\Scripts\python.exe ml\degrade_detect.py
@@ -25,8 +25,8 @@ import numpy as np
 
 from common import ROOT, read_image, write_jpeg
 from degrade import degrade
+from detect_classes import CLASSES
 
-CLASSES = ["Battery", "Electronic", "Glass", "Mask", "Metal", "Paper", "Plastic"]
 IMG_EXTS = {".jpg", ".jpeg", ".png"}
 
 
@@ -131,7 +131,7 @@ def build_degraded_and_yamls(
     deg_prob: float = 0.30,
     seed: int = 42,
 ) -> None:
-    """Build 7-class anti-forgetting pool directly from native 7-class base/ + Stage 1/2 YAMLs."""
+    """Build 6-class anti-forgetting pool directly from native 6-class base/ + Stage 1/2 YAMLs."""
     rng = np.random.default_rng(seed)
     src_img_dir = detect_root / "train" / "images"
     src_lbl_dir = detect_root / "train" / "labels"
@@ -153,7 +153,7 @@ def build_degraded_and_yamls(
             p2_all.append(p)
 
     rng.shuffle(p2_all)
-    # Balance across all 7 classes in base/train
+    # Balance across all 6 classes in base/train
     per_cls = max(1, max_p2 // len(CLASSES))
     p2_by_cls: dict[int, list[Path]] = defaultdict(list)
     for p in p2_all:
@@ -165,7 +165,7 @@ def build_degraded_and_yamls(
 
     p2_selected = [p for cid in sorted(p2_by_cls) for p in p2_by_cls[cid]]
     general_pool = m_files + p2_selected
-    print(f"\n=== Phase 2: 7-class anti-forgetting pool (from native 7-class {detect_root.name}/) ===")
+    print(f"\n=== Phase 2: 6-class anti-forgetting pool (from native 6-class {detect_root.name}/) ===")
 
     stage1_general: list[Path] = []
     clean_by_cls: dict[int, list[Path]] = defaultdict(list)
@@ -190,8 +190,7 @@ def build_degraded_and_yamls(
                 deg = degrade_ov2640(img, lvl, item_rng)
                 write_jpeg(dst_i, deg, quality=92)
                 generated += 1
-            if not dst_l.exists():
-                shutil.copy2(src_lbl, dst_l)
+            shutil.copy2(src_lbl, dst_l)  # labels can change even when the cached image is unchanged
             stage1_general.append(dst_i)
             if lvl <= 2:
                 deg_by_cls[cid].append(dst_i)
@@ -257,6 +256,9 @@ def main() -> None:
     ap.add_argument("--seed", type=int, default=42)
     a = ap.parse_args()
 
+    from al_review import read_names
+    if read_names(a.base / "data.yaml") != CLASSES or (a.labeled / "classes.txt").read_text("utf-8-sig").splitlines() != CLASSES:
+        raise SystemExit("Class order must match shared/detect_classes.json in both base and labeled")
     train_real, val_real = split_real_dataset([a.labeled], a.out)
     build_degraded_and_yamls(a.base, a.out, train_real, val_real, a.max_p2, seed=a.seed)
 

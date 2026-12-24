@@ -33,13 +33,177 @@ def test_detect_mode_needs_no_reference_and_sorts(env):
     assert res["mode"] == "detect" and res["label"] == "paper" and res["bin"] == 1
     assert res["box"] and res["dispatched"] and res["job_done"]
     env.devices.state.color = GREEN
-    assert env.client.post("/sort/capture", json={}).json()["label"] == "glass"
+    assert env.client.post("/sort/capture", json={}).json()["label"] == "ewaste"
 
 
 def test_detect_mode_empty_tray_returns_no_object(env):
     _use_detector(env)
     env.devices.state.object = False
     assert env.client.post("/sort/capture", json={}).json()["has_object"] is False
+
+
+def test_multiple_boxes_are_reported_and_keep_the_tray_still(env):
+    st = env.devices.state
+    st.object = True
+
+    def detect(rgb, conf):
+        return [
+            (15, 35, 100, 124, 0.93, 0, "Paper"),
+            (16, 36, 100, 124, 0.80, 3, "Plastic"),  # competing label for the first object
+            (200, 115, 295, 220, 0.88, 0, "Paper"),  # separate object, same class
+        ]
+
+    env.container.detector = Detector(predict_fn=detect)
+    q = env.container.bus.open()
+    try:
+        captured = env.client.post("/sort/capture", json={}).json()
+        uploaded = env.client.post("/predict", content=st.jpeg(), headers={"Content-Type": "image/jpeg"}).json()
+        messages = []
+        while not q.empty():
+            messages.append(q.get_nowait())
+    finally:
+        env.container.bus.close(q)
+    assert [m["data"] for m in messages if m["type"] == "result"] == [captured]
+    assert captured["detections"] == uploaded["detections"] == [
+        {"box": [15, 35, 100, 124], "item": "Paper", "label": "paper", "confidence": 0.93},
+        {"box": [200, 115, 295, 220], "item": "Paper", "label": "paper", "confidence": 0.88},
+    ]
+    assert captured["frame"] == [320, 240] and captured["dispatched"] is False
+    assert not st.actions and not env.client.get("/history").json()["items"]
+
+
+def test_auto_waits_for_one_item_before_sorting(env):
+    import time
+
+    rows = [(100, 75, 215, 165, 0.93, 0, "Paper"), (235, 120, 308, 220, 0.88, 3, "Plastic")]
+    st = env.devices.state
+    st.object = True
+    env.container.detector = Detector(predict_fn=lambda rgb, conf: rows)
+    env.container.cfg.update({"auto_interval_sec": 0.1})
+    env.client.post("/sort/auto", json={"enabled": True})
+    try:
+        for _ in range(60):
+            last = env.container.orch.last
+            if last is not None and last.get("detections"):
+                break
+            time.sleep(0.1)
+        assert last and last["source"] == "auto" and len(last["detections"]) == 2
+        assert not st.actions
+        rows.pop()
+        for _ in range(60):
+            if st.actions:
+                break
+            time.sleep(0.1)
+        assert st.actions and st.actions[0]["bin"] == 1
+    finally:
+        env.client.post("/sort/auto", json={"enabled": False})
+
+
+def test_auto_ignores_rotated_rim_but_sorts_unknown_inside(env):
+    import time
+    st = env.devices.state
+    base = np.full((240, 320, 3), 150, np.uint8)
+    tilted = base.copy()
+    cv2.fillPoly(tilted, [np.array([[0, 100], [36, 210], [76, 239], [0, 239]])], (25, 25, 25))
+    item = tilted.copy()
+    item[80:150, 125:195] = 205
+    st.frame = lambda: item if st.object else tilted
+    c = env.container
+    c.ref.set(base)
+    assert vision.find_object(tilted, c.ref, min_diff=8) is not None
+    # Both the change cue and a confident YOLO box on the edge must be rejected.
+    c.detector = Detector(predict_fn=lambda rgb, conf: [])
+    assert not c.orch._locate(tilted, tray_only=True)
+    edge = Det(0, 100, 76, 240, 0.95, 2, "Metal")
+    assert not c.orch._locate(tilted, [edge], tray_only=True)
+    assert c.orch._locate(item, [edge], tray_only=True)[0].conf == 0
+    c.cfg.update({"auto_interval_sec": 0.1, "vote_frames": 5})
+    env.client.post("/sort/auto", json={"enabled": True})
+    try:
+        for _ in range(80):
+            if st.calls.count("capture") >= 7:
+                break
+            time.sleep(0.05)
+        assert st.calls.count("capture") >= 7
+        assert not st.actions and c.orch.last is None and not c.pool.counts()["uncertain"]
+        st.object = True
+        for _ in range(100):
+            if st.actions:
+                break
+            time.sleep(0.05)
+        assert st.actions and st.actions[0]["bin"] == 3
+    finally:
+        env.client.post("/sort/auto", json={"enabled": False})
+
+
+def test_auto_does_not_dispatch_a_transient_change(env, monkeypatch):
+    import asyncio
+    c = env.container
+    c.detector = Detector(predict_fn=lambda rgb, conf: [])
+    empty = np.full((240, 320, 3), 150, np.uint8)
+    changed = empty.copy()
+    changed[70:160, 100:220] = 40
+    c.ref.set(empty)
+    c.cfg.update({"vote_frames": 5})
+
+    async def grab(n, first):
+        return [changed, changed, empty, empty, empty]
+
+    monkeypatch.setattr(c.orch, "_grab", grab)
+    result = asyncio.run(c.orch._cycle_detect("auto", None))
+    assert not result["has_object"] and not env.devices.state.actions
+
+
+def test_auto_waits_for_hand_even_with_confident_paper(env):
+    import time
+    st, c = env.devices.state, env.container
+    paper = np.full((240, 320, 3), 175, np.uint8)
+    paper[75:165, 100:215] = BLUE
+    hand = paper.copy()
+    hand[:135, 130:] = (105, 130, 150)
+    assert vision.hand_in_frame(hand)
+    assert not vision.hand_in_frame(paper)
+    st.frame = lambda: paper if st.object else hand
+    c.detector = Detector(predict_fn=lambda rgb, conf: [(100, 75, 215, 165, .98, 0, "Paper")])
+    c.cfg.update({"auto_interval_sec": 0.1})
+    env.client.post("/sort/auto", json={"enabled": True})
+    try:
+        for _ in range(100):
+            if st.calls.count("capture") >= 7:
+                break
+            time.sleep(.05)
+        assert st.calls.count("capture") >= 7 and not st.actions and c.orch.last is None
+        st.object = True
+        for _ in range(100):
+            if st.actions:
+                break
+            time.sleep(.05)
+        assert st.actions and st.actions[0]["bin"] == 1
+    finally:
+        env.client.post("/sort/auto", json={"enabled": False})
+
+
+def test_hand_returns_during_inference(env, monkeypatch):
+    import asyncio
+    c = env.container
+    _use_detector(env)
+    paper = np.full((240, 320, 3), 175, np.uint8)
+    paper[75:165, 100:215] = BLUE
+    hand = paper.copy()
+    hand[:135, 130:] = (105, 130, 150)
+
+    async def grab(n, first):
+        return [paper] * n
+
+    async def fresh(n):
+        return [hand]
+
+    monkeypatch.setattr(c.orch, "_grab", grab)
+    monkeypatch.setattr(c.orch, "_stream_frames", fresh)
+    monkeypatch.setattr(c.orch, "auto", True)
+    result = asyncio.run(c.orch._cycle_detect("auto", None))
+    assert result["reason"] == "tray_obstructed" and not env.devices.state.actions
+    assert c.orch.last is None
 
 
 def test_auto_triggers_without_reference(env):
@@ -94,6 +258,94 @@ def test_cue_only_hit_goes_to_other_not_silence(env):
     assert res["has_object"] and res["uncertain"] and res["label"] == "other" and res["bin"] == 3
 
 
+def test_only_recognized_items_use_dedicated_bins(env):
+    st = env.devices.state
+    st.object = True
+    for name, confidence, target in [
+        ("Battery", 0.92, 2), ("Electronic", 0.92, 2), ("Paper", 0.92, 1),
+        ("Plastic", 0.92, 4), ("Mask", 0.92, 3), ("Metal", 0.92, 3),
+        ("Unknown object", 0.99, 3), ("Paper", 0.23, 1), ("Battery", 0.23, 2),
+        ("Electronic", 0.34, 3), ("Plastic", 0.35, 4),
+    ]:
+        # Deliberately stale class index: route by the model's name.
+        env.container.detector = Detector(predict_fn=lambda rgb, conf: [(90, 70, 220, 170, confidence, 0, name)])
+        result = env.client.post("/sort/capture", json={}).json()
+        assert result["bin"] == st.actions[-1]["bin"] == target
+        if target == 3:
+            assert result["label"] == "other"
+
+
+def test_class_thresholds_saved_and_applied(env):
+    from config import Settings
+    client = env.client
+    cfg = client.get("/settings").json()
+    overrides = cfg["det_tau_by_class"]
+    assert overrides == cfg["_meta"]["defaults"]["det_tau_by_class"]
+    assert overrides["Battery"] == overrides["Paper"] == 0.20
+    assert overrides["Electronic"] is None and cfg["_meta"]["model"]["det_tau"] == 0.35
+
+    def patch(values):
+        return client.patch("/settings", json={"values": {"det_tau_by_class": values}})
+
+    for invalid in [None, {"Extra": 0.1}, {"Paper": -1}, {"Paper": 1.01}, {"Mask": True}]:
+        assert patch(invalid).status_code == 422
+    st = env.devices.state
+    st.object = True
+    env.container.detector = Detector(predict_fn=lambda rgb, c: [(90, 70, 220, 170, 0.23, 0, "Paper")])
+    def predict():
+        return client.post("/predict", content=st.jpeg(), headers={"Content-Type": "image/jpeg"}).json()["bin"]
+    assert predict() == 1
+    assert patch({"Paper": 0.4}).status_code == 200
+    assert predict() == 3
+    stored = Settings(env.container.cfg.path).get("det_tau_by_class")
+    assert stored["Paper"] == 0.4 and stored["Battery"] == 0.2
+    assert patch({"Paper": None}).status_code == 200
+    assert predict() == 3
+    assert patch({"Paper": 0.2}).status_code == 200
+    assert predict() == 1
+
+
+def test_battery_and_electronic_vote_after_thresholding(env):
+    cfg = env.container.cfg
+    cfg.update({"det_tau_by_class": {"Battery": 0.2, "Electronic": 0.6}})
+    battery = Det(1, 1, 10, 10, 0.22, 1, "Battery")
+    board = Det(1, 1, 10, 10, 0.61, 1, "Electronic")
+    weak = Det(1, 1, 10, 10, 0.59, 1, "Electronic")
+    for frames, expected in [([battery, board, board, weak, None], "ewaste"),
+                             ([battery, board, weak, weak, None], "other")]:
+        probs, best = vote_detections(frames, [1]*5, 0.35, cfg.get("det_tau_by_class"))
+        assert env.container.orch._decide_det(best, probs, frames).label == expected
+
+
+def test_five_frame_thresholds_and_majority(env):
+    env.container.detector = Detector(predict_fn=lambda rgb, conf: [])
+    env.container.cfg.update({"vote_frames": 5, "det_tau_by_class": {"Paper": None}})
+    orch = env.container.orch
+    conf, _, tau = orch._det_params()
+    assert (conf, tau) == (0.20, 0.35)
+    paper = Det(90, 70, 220, 170, 0.35, 0, "Paper")
+    weak = Det(90, 70, 220, 170, 0.34, 0, "Paper")
+    plastic = Det(90, 70, 220, 170, 0.99, 3, "Plastic")
+    for frames, expected in [
+        ([paper, paper, paper, plastic, plastic], "paper"),
+        ([paper, paper, paper, weak, None], "paper"),
+        ([paper, paper, weak, plastic, None], "other"),
+        ([weak] * 5, "other"),
+    ]:
+        probs, best = vote_detections(frames, [1, 1, 1, 100, 100], tau)
+        assert orch._decide_det(best, probs, frames).label == expected
+
+
+def test_single_confident_frame_cannot_override_unknown_frames(env):
+    env.container.detector = Detector(predict_fn=lambda rgb, conf: [])
+    paper = Det(90, 70, 220, 170, 0.95, 0, "Paper")
+    unknown = Det(90, 70, 220, 170, 0.0, 2)
+    for frames, expected in [([paper, unknown, unknown], "other"), ([paper, paper, unknown], "paper")]:
+        probs, best = vote_detections(frames, [100, 1, 1])
+        decision = env.container.orch._decide_det(best, probs, frames)
+        assert decision.label == expected
+
+
 def test_vote_and_best():
     a, b = Det(0, 0, 10, 10, 0.9, 0), Det(0, 0, 10, 10, 0.5, 1)
     assert best_detection([a, b]) is a and best_detection([]) is None
@@ -133,9 +385,9 @@ def test_scores_show_every_bin_and_margin(env):
     res = env.client.post("/sort/capture", json={}).json()
     assert res["label"] == "paper"
     sc = res["scores"]
-    assert set(sc) == {"paper", "glass", "other", "plastic"}
+    assert set(sc) == {"paper", "ewaste", "other", "plastic"}
     assert abs(sc["paper"] - 0.7) < 1e-3 and abs(sc["plastic"] - 0.3) < 1e-3
-    assert sc["glass"] == 0          # the far-away box is another object, not a guess about this one
+    assert sc["ewaste"] == 0          # the far-away box is another object, not a guess about this one
     assert abs(res["margin"] - 0.4) < 1e-3
 
 
@@ -203,6 +455,7 @@ def test_sse_result_arrives_while_actuator_still_moving(env):
     env.devices.state.job_seconds = 3.0
     env.devices.state.object, env.devices.state.color = True, BLUE
     got = {}
+    subscribed = threading.Event()
 
     def listen():
         with httpx.stream("GET", f"http://127.0.0.1:{env.port}/api/v1/events", timeout=20) as r:
@@ -210,6 +463,8 @@ def test_sse_result_arrives_while_actuator_still_moving(env):
             for line in r.iter_lines():
                 if line.startswith("event: "):
                     ev = line[7:]
+                    if ev == "hello":
+                        subscribed.set()
                 elif line.startswith("data: ") and ev == "result":
                     got.setdefault("t", _t.monotonic())
                     got["state"] = line[6:]
@@ -217,7 +472,7 @@ def test_sse_result_arrives_while_actuator_still_moving(env):
 
     t = threading.Thread(target=listen, daemon=True)
     t.start()
-    _t.sleep(0.5)
+    assert subscribed.wait(10), "SSE subscription did not open"
     t0 = _t.monotonic()
     env.client.post("/sort/capture", json={})
     t_post = _t.monotonic() - t0

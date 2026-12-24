@@ -20,7 +20,6 @@ static const char *TAG = "act";
 #define HYST_RELEASE_CM10 15   /* CB2 (hand): release 1.5 cm above the trigger distance */
 #define SENSE_SETTLE_MS 300    /* after a job: the lid servo and the rubbish need this long before an echo can be trusted */
 #define CB2_GAP_MS 20          /* pause between two CB2 rounds (a round of 3 echoes already takes ~90 ms) */
-#define CB1_EVERY_ROUNDS 2     /* CB1 (fill level) is read every ~0.3 s for fast response */
 enum { K_SORT, K_ROTATE, K_DUMP, K_LID, K_JOG, K_ANGLE, K_AUTO_LID };
 
 static tn_calib_t g_cal = {
@@ -189,10 +188,16 @@ static void dump_cycle(void) {
 
 static void lid_move(bool open) {
     const tn_calib_t *c = &g_cal;
+    if (g_snap.lid_open == open) return;  /* repeated commands must not swing the lid */
     set_state(ST_LID, open ? "lid_open" : "lid_close");
     move_pos(open ? c->lid_rest : c->lid_open, open ? c->lid_open : c->lid_rest, 500, CH_LID);
     vTaskDelay(pdMS_TO_TICKS(150));
-    servo_off(CH_LID);
+    if (!open) servo_off(CH_LID);  /* keep holding torque against gravity while open */
+    xSemaphoreTake(g_lock, portMAX_DELAY);
+    g_snap.lid_open = open;
+    g_snap.dist_full_cm10 = 0;
+    g_snap.fill_cm10[g_cal.lid_bin] = 0;
+    xSemaphoreGive(g_lock);
 }
 
 static void goto_bin(int bin) {
@@ -230,7 +235,7 @@ static unsigned g_scale_seq;                /* increments with every sample */
 static bool g_scale_full;                   /* the scale bin is full by weight */
 static bool g_cb1_full;                     /* the lid bin is full by distance (CB1) */
 static tn_level_t g_cb1_h;
-#define CB1_FAULT_MISSES 10                 /* readings without any echo in a row (~10 s) before CB1 counts as faulty */
+#define CB1_FAULT_MISSES 40                 /* readings without any echo in a row before CB1 counts as faulty */
 static int g_cb1_miss;
 static volatile bool g_ready;
 
@@ -433,27 +438,29 @@ static int submit(int kind, int bin, int a, int b, char id[9]);
 
 /* Idle-time sensing. Both sensors ride on the lid bin (default 3): CB1 (G19/G23) is under its lid and always looks into that bin,
    whatever the tray position; CB2 (G21/G22) sits beside it and asks for the lid. Bins 1 and 4 have no sensor, bin 2 has the load cell.
-   CB2 runs on its own fast loop (a hand is seen within ~0.3 s), CB1 is read about once a second.
-   CB1 level: <= full_cm is full, above it is not, flipping after 3 consecutive readings. Rubbish right up to the sensor
-   (blind zone) reads as full. */
+   Read both every round. CB1 requires two batches of three echoes. Ignore the tilted CB1
+   while the lid is open and preserve the last confirmed full flag until it closes. */
 static void sensor_task(void *arg) {
     gpio_config_t out = {.pin_bit_mask = (1ULL << PIN_TRIG_FULL) | (1ULL << PIN_TRIG_LID), .mode = GPIO_MODE_OUTPUT};
     gpio_config_t in = {.pin_bit_mask = (1ULL << PIN_ECHO_FULL) | (1ULL << PIN_ECHO_LID), .mode = GPIO_MODE_INPUT};
     gpio_config(&out); gpio_config(&in);
-    int rounds = CB1_EVERY_ROUNDS, logc = 0;   /* read CB1 in the very first round */
+    int logc = 0;
     for (;;) {
         if (g_snap.state == ST_IDLE) {   /* servo PWM noise corrupts echoes while anything moves */
             int64_t since_job = esp_timer_get_time() / 1000 - g_last_end_ms;
             int dl = sample_cm10(PIN_TRIG_LID, PIN_ECHO_LID, 3);
-            int l = tn_hyst_update(&g_lid_h, dl, g_cal.lid_cm10, g_cal.lid_cm10 + HYST_RELEASE_CM10, 2);
+            int l = 0;
             int df = -1;                 /* -1 = CB1 not read in this round */
-            if (since_job > SENSE_SETTLE_MS && ++rounds >= CB1_EVERY_ROUNDS) {
-                rounds = 0;
+            if (!g_snap.lid_open && since_job > SENSE_SETTLE_MS) {
                 df = sample_cm10(PIN_TRIG_FULL, PIN_ECHO_FULL, 3);
             }
             xSemaphoreTake(g_lock, portMAX_DELAY);
             bool idle = g_snap.state == ST_IDLE;   /* a job may have started while we measured: those echoes are void */
             if (idle) {
+                if (g_snap.lid_open || since_job <= g_cal.lid_quiet_ms || !dl)
+                    g_lid_h = (tn_hyst_t){0};
+                else
+                    l = tn_hyst_update(&g_lid_h, dl, g_cal.lid_cm10, g_cal.lid_cm10 + HYST_RELEASE_CM10, 2);
                 g_snap.dist_lid_cm10 = dl;
                 g_snap.lid_detected = l;
                 if (df >= 0) {
@@ -490,10 +497,9 @@ static void auto_lid(void) {
         vTaskDelay(pdMS_TO_TICKS(100));
     }
     lid_move(false);
-    g_lid_h.state = 0; g_lid_h.streak = 0;
 }
 
-/* CB1 always looks into the lid bin, so only a dump into that bin changes what it sees. Read it carefully right away
+/* After closing the lid, check for new rubbish before accepting another job
    (7 echoes, this one reading decides) instead of waiting for the idle loop, which then keeps it up to date. */
 static void measure_here(void) {
     set_state(ST_MOVING, "measure");
@@ -541,7 +547,10 @@ static void worker(void *arg) {
         case K_SORT: run_sort(j.bin); break;
         case K_ROTATE: goto_bin(j.bin); break;
         case K_DUMP: dump_cycle(); break;
-        case K_LID: lid_move(j.a); break;
+        case K_LID:
+            lid_move(j.a);
+            if (!j.a) measure_here();
+            break;
         case K_JOG: {
             tn_segment_t s = {j.a >= 0 ? 1 : -1, clampi(j.b, 10, 1500), 100};
             set_state(ST_MOVING, "jog");
@@ -554,9 +563,12 @@ static void worker(void *arg) {
             vTaskDelay(pdMS_TO_TICKS(600));
             servo_off(j.a);
             break;
-        case K_AUTO_LID: auto_lid(); break;
+        case K_AUTO_LID: auto_lid(); measure_here(); break;
         }
         xSemaphoreTake(g_lock, portMAX_DELAY);
+        g_lid_h = (tn_hyst_t){0};
+        g_snap.lid_detected = false;
+        g_cb1_h.streak = 0;
         g_snap.job_done = true;
         if (g_snap.panel.mode == PM_SORT) g_snap.panel.done_ms = esp_timer_get_time() / 1000 + 1;   /* "Xong!" for a few seconds */
         else g_snap.panel.mode = PM_NONE;
@@ -584,10 +596,14 @@ static int submit(int kind, int bin, int a, int b, char id[9]) {
     if (kind <= K_ROTATE && (bin < 1 || bin > 4)) return -2;
     if (kind <= K_ROTATE && g_snap.tray_lost) return -3;
     xSemaphoreTake(g_lock, portMAX_DELAY);
-    if (!g_snap.job_done || g_snap.state != ST_IDLE) {
+    if (!g_snap.job_done || g_snap.state != ST_IDLE || (g_snap.lid_open && kind != K_LID)) {
         strcpy(id, g_snap.job_id);
         xSemaphoreGive(g_lock);
         return -1;
+    }
+    if (kind == K_SORT && g_snap.full[bin]) {
+        xSemaphoreGive(g_lock);
+        return -4;
     }
     job_t j = {.kind = kind, .bin = bin, .a = a, .b = b};
     new_id(j.id);

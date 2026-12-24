@@ -155,6 +155,16 @@ class ResultCard extends StatelessWidget {
     final p = paletteOf(context);
     if (r == null) return Text('Chưa có kết quả.', style: TextStyle(color: p.muted));
     if (r!['has_object'] == false) return Text('Khay trống', style: TextStyle(fontSize: tnFsLg, fontWeight: FontWeight.w600, color: p.muted));
+    final detections = r!['detections'] as List?;
+    if (detections != null && detections.length > 1) {
+      return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text('Phát hiện ${detections.length} món', style: const TextStyle(fontWeight: FontWeight.w600)),
+        Wrap(spacing: 6, children: [
+          for (final d in detections) Chip(label: Text('${d['item']} ${(d['confidence'] * 100).round()}%')),
+        ]),
+        if (r!['source'] != 'upload') Text('Hãy để lại một món để phân loại.', style: TextStyle(color: p.warn)),
+      ]);
+    }
     final b = tnBinById('${r!['label']}');
     final conf = ((r!['confidence'] ?? 0) * 100).round();
     final sc = Map<String, dynamic>.from(r!['scores'] ?? r!['probs'] ?? {});

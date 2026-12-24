@@ -3,9 +3,37 @@ import { h, toast } from '../components/dom.js';
 import { BinDot, ResultCard, STEP_TEXT, StatusDot, Switch } from '../components/widgets.js';
 import { store } from '../state/store.js';
 
+function sensorReadings(a, connected) {
+  const offline = !connected || a?.online === false;
+  const live = connected && a?.online;
+  const bin = a?.lid_bin ?? 3;
+  const full = a?.full?.[bin - 1];
+  const reading = (label, value, unit, kind, status) => {
+    const valid = live && Number.isFinite(value);
+    return h('div', {},
+      h('span', { class: 'small muted' }, label),
+      h('strong', { class: 'mono' }, valid ? value.toLocaleString('vi-VN', { maximumFractionDigits: 1 }) + ' ' + unit : '—'),
+      h('span', { class: 'small' }, offline ? StatusDot('bad', 'Mất kết nối')
+        : !a ? StatusDot('', 'Đang chờ') : StatusDot(kind, status)));
+  };
+  const distance = (label, cm, flag, yes, no, active) =>
+    reading(label, cm, 'cm', flag ? active : cm == null || flag == null ? 'warn' : 'ok',
+      flag ? yes : cm == null ? 'Không có hồi âm' : flag == null ? 'Chưa rõ' : no);
+  const weight = a?.scale_ok ? a.weight_g : null;
+  return [
+    a?.lid_open ? reading(`CB1 · Ngăn ${bin}`, null, 'cm', 'warn', 'Nắp mở · tạm ngừng đo')
+      : distance(`CB1 · Ngăn ${bin}`, a?.dist_full_cm, full, 'Đầy', 'Chưa đầy', 'bad'),
+    distance('CB2 · Nắp', a?.dist_lid_cm, a?.lid_detected, 'Có tay', 'Không có tay', 'ok'),
+    reading(a?.scale_bin ? `Cân · Ngăn ${a.scale_bin}` : 'Cân', weight, 'g',
+      weight == null ? 'bad' : a.scale_cal && a.scale_stable ? 'ok' : 'warn',
+      weight == null ? 'Mất tín hiệu' : !a.scale_cal ? 'Chưa hiệu chuẩn' : a.scale_stable ? 'Ổn định' : 'Dao động'),
+  ];
+}
+
 export function mount(root) {
+  const sensors = h('section', { class: 'panel sensors', 'aria-label': 'Cảm biến và cân' });
   const img = h('img', { alt: 'camera' });
-  const overlay = h('div', { class: 'bbox', style: { display: 'none' } });
+  const overlay = h('div', { 'aria-hidden': 'true' });
   const stage = h('div', { class: 'stage' }, img, overlay);
   const resultBox = h('div', { 'aria-live': 'polite', 'aria-atomic': 'true' });
   const stateLine = h('div', { class: 'muted small', role: 'status', 'aria-live': 'polite' });
@@ -17,7 +45,7 @@ export function mount(root) {
   let overlayTimer;
   let flashOn = false;
   let tab = 'auto';
-  let lidOpen = false;   // the actuator does not report the lid, so remember the last command
+  let legacyLidOpen = false;   // fallback for older boards
   let running = 0, runStart = 0;   // bin whose scenario was started from the remote, and when
   const tabsBox = h('div', { class: 'tabs' });
   const autoPane = h('div', {});
@@ -31,15 +59,22 @@ export function mount(root) {
 
   guard(capture, async () => {
     const r = await api.post('/sort/capture', {});
-    if (r.error === 'no_reference') toast('Hãy bấm "Đặt khay trống" khi khay chưa có rác.');
+    if (r.error === 'no_reference') toast('Hãy bấm "Chụp khay trống" khi khay chưa có rác.');
     else if (r.error === 'model_loading') toast('Mô hình AI đang nạp, chờ vài giây.');
     else if (r.error) toast(r.error === 'bin_full' ? 'Ngăn đầy: hãy đổ rác trước' : r.error);
     store.set({ result: r });
   });
   guard(ref, async () => {
-    const r = await api.post('/camera/empty');
+    let r = await api.post('/camera/empty');
+    if (r.error === 'tray_not_empty') {
+      const items = [...new Set(r.detections.map((d) => d.item))].join(', ');
+      const confirmed = window.confirm(
+        `Mô hình phát hiện ${items}. Hãy kiểm tra khay. Nếu khay đang trống, bấm OK để chụp lại và lưu mẫu nền.`,
+      );
+      if (!confirmed) return;
+      r = await api.post('/camera/empty', { confirmed_empty: true });
+    }
     if (r.ok) toast('Đã lưu ảnh khay trống (dùng làm mẫu nền để huấn luyện)');
-    else if (r.error === 'tray_not_empty') toast(`Khay chưa trống: model thấy ${r.detections.map((d) => d.item).join(', ')}. Lấy rác ra rồi chụp lại.`);
     else toast(r.error);
   });
 
@@ -52,19 +87,23 @@ export function mount(root) {
     } catch (e) { toast(e.message); } finally { btn.disabled = false; btn.textContent = 'Kết nối lại'; }
   }
 
-  function drawBox(r) {
-    if (!r?.box || !r.frame) return;
-    const [x1, y1, x2, y2] = r.box;
+  function drawBoxes(r) {
+    clearTimeout(overlayTimer);
+    overlay.replaceChildren();
+    const detections = r?.detections || (r?.box ? [r] : []);
+    if (!detections.length || !r.frame) return;
     const [w, hgt] = r.frame;
     const imgRatio = w / hgt, boxRatio = stage.clientWidth / stage.clientHeight;
     const scale = imgRatio > boxRatio ? stage.clientWidth / w : stage.clientHeight / hgt;
     const offX = (stage.clientWidth - w * scale) / 2, offY = (stage.clientHeight - hgt * scale) / 2;
-    Object.assign(overlay.style, {
-      display: 'block', left: `${offX + x1 * scale}px`, top: `${offY + y1 * scale}px`,
-      width: `${(x2 - x1) * scale}px`, height: `${(y2 - y1) * scale}px`, borderColor: store.bin(r.label).color,
-    });
-    clearTimeout(overlayTimer);
-    overlayTimer = setTimeout(() => { overlay.style.display = 'none'; }, 4000);
+    overlay.replaceChildren(...detections.map((d) => {
+      const [x1, y1, x2, y2] = d.box;
+      return h('div', { class: 'bbox', style: {
+        left: `${offX + x1 * scale}px`, top: `${offY + y1 * scale}px`,
+        width: `${(x2 - x1) * scale}px`, height: `${(y2 - y1) * scale}px`, borderColor: store.bin(d.label).color,
+      } }, r.detections ? h('span', { class: 'bbox-label' }, d.item) : null);
+    }));
+    overlayTimer = setTimeout(() => overlay.replaceChildren(), 4000);
   }
 
   // Re-render a part only when the state it shows changed (SSE ticks every second; rebuilding everything made
@@ -77,7 +116,7 @@ export function mount(root) {
     const moving = ['pending', 'sent'].includes(s.result?.dispatch?.state);
     if (changed('result', [s.result, moving ? s.sort.step : null, s.labels.length])) {
       resultBox.replaceChildren(ResultCard(s.result, s.sort));
-      if (!last.boxTs || last.boxTs !== s.result?.ts) { last.boxTs = s.result?.ts; drawBox(s.result); }
+      if (changed('boxes', s.result?.ts)) drawBoxes(s.result);
     }
     const step = STEP_TEXT[s.sort.step] || s.sort.step;
     const STATE_TEXT = { capture: 'chụp ảnh', detect: 'nhận diện', classify: 'nhận diện', presence: 'tìm vật', dispatch: 'gửi lệnh', wait: step || 'chờ mâm', cooldown: 'chờ rác rơi' };
@@ -95,6 +134,11 @@ export function mount(root) {
 
     const down = ['cam', 'actuator'].filter((r) => !s.devices[r]?.online).map((r) => (r === 'cam' ? 'ESP32-CAM' : 'Actuator'));
     const a = s.actuator;
+    const lidOpen = a?.lid_open ?? legacyLidOpen;
+    if (changed('sensors', [s.connected, a?.online, a?.lid_bin, a?.full, a?.dist_full_cm, a?.dist_lid_cm,
+      a?.lid_open, a?.lid_detected, a?.scale_bin, a?.scale_ok, a?.weight_g, a?.scale_cal, a?.scale_stable])) {
+      sensors.replaceChildren(...sensorReadings(a, s.connected));
+    }
     const full = (a?.full || []).map((f, i) => (f ? i + 1 : 0)).filter(Boolean);
     if (!changed('alerts', [down, full, !!a?.tray_lost])) { /* unchanged */ } else {
     const items = [];
@@ -125,6 +169,7 @@ export function mount(root) {
     if (changed('remote', [running, busy, lidOpen, a?.state, a?.step, s.labels.length])) remotePane.replaceChildren(
       h('div', { class: 'remote' }, s.labels.slice().sort((x, y) => x.bin - y.bin).map((b) =>
         BinDot(b, { active: running === b.bin, onClick: async () => {
+          if (lidOpen) { toast('Đóng nắp trước khi quay mâm'); return; }
           if (running || busy) { toast('Đang chạy, chờ xong rồi bấm tiếp'); return; }
           running = b.bin; runStart = Date.now(); render();
           try { await api.post('/actuator/control', { action: 'bin', bin: b.bin }); } catch (e) { running = 0; toast(e.message); render(); }
@@ -132,11 +177,12 @@ export function mount(root) {
       h('div', { class: 'remote-acts' },
         h('button', { class: 'act-btn', disabled: !!(running || busy), onClick: run(async () => {
           await api.post('/actuator/control', { action: lidOpen ? 'lid_close' : 'lid_open' });
-          lidOpen = !lidOpen; render();
+          legacyLidOpen = !lidOpen; render();
         }) }, lidOpen ? 'Đóng nắp' : 'Mở nắp'),
-        h('button', { class: 'act-btn', disabled: !!(running || busy), onClick: run(async () => { await api.post('/actuator/control', { action: 'dump' }); }) }, 'Hất rác')),
+        h('button', { class: 'act-btn', disabled: !!(running || busy || lidOpen), onClick: run(async () => { await api.post('/actuator/control', { action: 'dump' }); }) }, 'Hất rác')),
       h('div', { class: 'remote-foot muted small' }, a?.state && a.state !== 'idle'
-        ? `Đang ${a.step && a.step !== 'idle' ? (STEP_TEXT[a.step] || a.step) : 'chạy'}…` : 'Chạm vào loại rác để chạy cả kịch bản'));
+        ? `Đang ${a.step && a.step !== 'idle' ? (STEP_TEXT[a.step] || a.step) : 'chạy'}…`
+        : lidOpen ? 'Đóng nắp để tiếp tục phân loại' : 'Chạm vào loại rác để chạy cả kịch bản'));
   }
 
   autoPane.append(resultBox, stateLine, capture,
@@ -166,7 +212,7 @@ export function mount(root) {
 
   root.classList.add('wide');
   root.replaceChildren(h('div', { class: 'grid live' },
-    h('div', {}, h('h2', {}, 'Camera'), stage),
+    h('div', {}, h('h2', {}, 'Camera'), stage, sensors),
     h('div', {},
       modelBox,
       alerts,

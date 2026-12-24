@@ -34,7 +34,7 @@ def test_sort_needs_reference_then_dispatches(env):
     assert st.actions[-1]["bin"] == 1
 
     res = _sort(env, GREEN)
-    assert res["label"] == "glass" and res["bin"] == 2
+    assert res["label"] == "ewaste" and res["bin"] == 2
     res = _sort(env, RED)
     assert res["label"] == "plastic" and res["bin"] == 4
 

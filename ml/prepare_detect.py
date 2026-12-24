@@ -226,4 +226,4 @@ if __name__ == "__main__":
     rep = build(a.src, a.out, load_class_map(a.class_map), a.empty_dir)
     print(json.dumps(rep, indent=1, ensure_ascii=False))
     if rep["unmapped_class_names"]:
-        print("\nSome class names were not mapped. Add them to ml/class_map.json as {\"name\": \"paper|glass|other|plastic\"}.")
+        print("\nSome class names were not mapped. Add them to ml/class_map.json as {\"name\": \"paper|ewaste|other|plastic\"}.")

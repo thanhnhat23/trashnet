@@ -1,19 +1,18 @@
-r"""Active Learning pipeline for the 7-class TrashNet original/ dataset.
+r"""Active Learning pipeline for the 6-class TrashNet original/ dataset.
 
-Classes (0..6):
+Classes (0..5):
   0: Battery    -> Bin 2 (E-waste)
   1: Electronic -> Bin 2 (E-waste)
-  2: Glass      -> Bin 3 (Other)
-  3: Mask       -> Bin 3 (Other)
-  4: Metal      -> Bin 3 (Other)
-  5: Paper      -> Bin 1 (Paper)
-  6: Plastic    -> Bin 4 (Plastic)
+  2: Mask       -> Bin 3 (Other)
+  3: Metal      -> Bin 3 (Other)
+  4: Paper      -> Bin 1 (Paper)
+  5: Plastic    -> Bin 4 (Plastic)
 
 Stages:
-  1: Convert hand-labeled X-AnyLabeling .json seeds + auto-label the 6 existing classes using server/models/trashnet-det.pt.
+  1: Convert hand-labeled X-AnyLabeling .json seeds + auto-label the 5 existing classes using server/models/trashnet-det.pt.
   2: Train Round-1 detector (RTX 3050 safe: SGD, batch=4, workers=0, plots=False) so the model learns Electronic (id=1).
   3: Auto-label remaining Electronic images using Round-1 best.pt + export low-conf/missed images to review_needed/.
-  4: Rebuild data/dataset/base/ with clean stratified 85/15 train/val split and 7-class data.yaml.
+  4: Rebuild data/dataset/base/ with clean stratified 85/15 train/val split and 6-class data.yaml.
 """
 from __future__ import annotations
 
@@ -27,6 +26,8 @@ from pathlib import Path
 
 from PIL import Image
 
+from detect_classes import CLASSES
+
 ROOT = Path(__file__).resolve().parents[1]
 ORIG_DIR = ROOT / "data" / "dataset" / "original"
 WORK_DIR = ROOT / "data" / "dataset" / "al_work"
@@ -34,7 +35,6 @@ BASE_DIR = ROOT / "data" / "dataset" / "base"
 INIT_WEIGHTS = ROOT / "server" / "models" / "trashnet-det.pt"
 R1_RUN_DIR = ROOT / "ml" / "runs" / "al_round1"
 
-CLASSES = ["Battery", "Electronic", "Glass", "Mask", "Metal", "Paper", "Plastic"]
 NAME_TO_ID = {c.lower(): i for i, c in enumerate(CLASSES)}
 IMG_EXTS = {".jpg", ".jpeg", ".png", ".webp", ".bmp"}
 
@@ -140,10 +140,10 @@ def list_class_images(cls_name: str) -> list[Path]:
     )
 
 
-def stage1_seeds_and_existing6(device: str = "0", conf: float = 0.25) -> None:
+def stage1_seeds_and_existing(device: str = "0", conf: float = 0.25) -> None:
     from ultralytics import YOLO
 
-    print("=== STAGE 1: Parse hand-labeled seeds + auto-label 6 existing classes ===")
+    print("=== STAGE 1: Parse hand-labeled seeds + auto-label 5 existing classes ===")
     lbl_root = WORK_DIR / "labels"
     meta = load_meta()
 
@@ -161,7 +161,7 @@ def stage1_seeds_and_existing6(device: str = "0", conf: float = 0.25) -> None:
                     hand_counts[cname] += 1
     print("Hand-labeled seeds loaded:", dict(hand_counts))
 
-    # 1b. Auto-label unlabeled images of the 6 existing classes (skip Electronic = id 1)
+    # 1b. Auto-label unlabeled images of the 5 existing classes (skip Electronic = id 1)
     model = YOLO(str(INIT_WEIGHTS))
     for cid, cname in enumerate(CLASSES):
         if cid == 1:  # Electronic handled in Stage 3 after Round-1 training
@@ -217,7 +217,7 @@ def stage1_seeds_and_existing6(device: str = "0", conf: float = 0.25) -> None:
 def stage2_train_round1(device: str = "0", epochs: int = 18) -> None:
     from ultralytics import YOLO
 
-    print("\n=== STAGE 2: Train Round-1 detector (learn Electronic + retain 6 classes) ===")
+    print("\n=== STAGE 2: Train Round-1 detector (learn Electronic + retain 5 classes) ===")
     meta = load_meta()
     lbl_root = WORK_DIR / "labels"
     r1_dir = WORK_DIR / "r1_dataset"
@@ -414,7 +414,7 @@ def stage3_autolabel_electronic(device: str = "0", conf: float = 0.25) -> None:
 
 
 def stage4_build_base(val_ratio: float = 0.15) -> None:
-    print("\n=== STAGE 4: Rebuild data/dataset/base/ (stratified 85/15 split, 7 classes) ===")
+    print("\n=== STAGE 4: Rebuild data/dataset/base/ (stratified 85/15 split, 6 classes) ===")
     meta = load_meta()
     lbl_root = WORK_DIR / "labels"
 
@@ -468,7 +468,7 @@ def main() -> None:
     a = ap.parse_args()
 
     if a.stage in ("1", "all"):
-        stage1_seeds_and_existing6(device=a.device, conf=a.conf)
+        stage1_seeds_and_existing(device=a.device, conf=a.conf)
     if a.stage in ("2", "all"):
         stage2_train_round1(device=a.device, epochs=a.epochs)
     if a.stage in ("3", "all"):

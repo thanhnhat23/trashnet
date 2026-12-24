@@ -1,5 +1,6 @@
 """Classical vision helpers: tray presence, sharpness gate, letterbox."""
 from dataclasses import dataclass
+from functools import lru_cache
 from typing import Optional
 
 import cv2
@@ -75,8 +76,64 @@ class TrayReference:
             self.gray = (1 - alpha) * self.gray + alpha * g
 
 
+@lru_cache(maxsize=4)
+def _tray_interior(height: int, width: int) -> np.ndarray:
+    """Central footprint shared by the tray's home and slightly rotated positions."""
+    mask = np.zeros((height, width), np.uint8)
+    cv2.ellipse(mask, (width // 2, height // 2), (round(width * .40), round(height * .42)),
+                0, 0, 360, 1, -1)
+    mask.flags.writeable = False
+    return mask
+
+
+def hand_in_frame(frame: np.ndarray) -> bool:
+    """Heuristic for a bare hand reaching from the image edge into the tray."""
+    small = cv2.resize(frame, (160, 120), interpolation=cv2.INTER_AREA)
+    ycc = cv2.cvtColor(small, cv2.COLOR_BGR2YCrCb)
+    skin = cv2.inRange(ycc, (35, 133, 78), (245, 175, 123))
+    kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5))
+    skin = cv2.morphologyEx(skin, cv2.MORPH_OPEN, kernel)
+    skin = cv2.morphologyEx(skin, cv2.MORPH_CLOSE, kernel)
+    h, w = skin.shape
+    interior = _tray_interior(h, w)
+    _, regions, stats, _ = cv2.connectedComponentsWithStats(skin)
+    for i, (x, y, width, height, area) in enumerate(stats[1:], 1):
+        if area < skin.size * 0.06 or area < width * height * 0.30:
+            continue
+        if min(x, y, w - x - width, h - y - height) > 0:
+            continue
+        region = (regions == i).astype(np.uint8)
+        # A wrist spans the edge and the palm is broad. Narrow strips of
+        # printed cardboard can share the same colour.
+        if max(edge.sum() for edge in (region[0], region[-1], region[:, 0], region[:, -1])) < 20:
+            continue
+        if np.count_nonzero(region & interior) >= skin.size * 0.03 and (
+                cv2.distanceTransform(region, cv2.DIST_L2, 5).max() >= 14):
+            return True
+    return False
+
+
+def tray_moving(first: np.ndarray, last: np.ndarray) -> bool:
+    """Ignore exposure shifts and rim motion, wait for the item to settle."""
+    def sample(frame):
+        return to_gray(cv2.resize(frame, (160, 120), interpolation=cv2.INTER_AREA)).astype(np.int16)
+
+    delta = sample(last) - sample(first)
+    change = np.abs(delta - np.median(delta)) > 22
+    return np.count_nonzero(change & _tray_interior(*delta.shape)) > delta.size * 0.015
+
+
+def _tray_diff(gray: np.ndarray, background: np.ndarray) -> np.ndarray:
+    """Allow tray markings and rim edges to move slightly after a cycle."""
+    gray = gray - np.median(gray - background)
+    radius = max(2, round(min(gray.shape) * 0.02))
+    kernel = np.ones((2 * radius + 1, 2 * radius + 1), np.uint8)
+    # Count only differences outside the local range of the empty tray.
+    return np.abs(gray - np.clip(gray, cv2.erode(background, kernel), cv2.dilate(background, kernel)))
+
+
 def find_object(frame: np.ndarray, ref: TrayReference, min_area_frac: float = 0.015,
-                min_diff: int = MIN_DIFF) -> Optional[Box]:
+                min_diff: int = MIN_DIFF, *, tray_only: bool = False) -> Optional[Box]:
     """Return the bbox of the largest region differing from the empty tray, or None.
 
     min_diff is the smallest grey-level change that counts; a white tray with white paper needs ~6-10.
@@ -90,10 +147,12 @@ def find_object(frame: np.ndarray, ref: TrayReference, min_area_frac: float = 0.
         ref_gray = cv2.resize(ref_gray, (gray.shape[1], gray.shape[0]))
     if min_diff < MIN_DIFF:  # low-contrast mode: blur away grain before differencing
         gray, ref_gray = cv2.GaussianBlur(gray, (7, 7), 0), cv2.GaussianBlur(ref_gray, (7, 7), 0)
-    signed = gray - ref_gray
-    signed -= np.median(signed)  # ignore global brightness shifts (flash, AEC)
-    noise = 1.4826 * float(np.median(np.abs(signed)))
-    diff = np.clip(np.abs(signed), 0, 255).astype(np.uint8)
+    residual = _tray_diff(gray, ref_gray)
+    noise = 1.4826 * float(np.median(residual))
+    diff = np.clip(residual, 0, 255).astype(np.uint8)
+    if tray_only:
+        # Exclude moving edges before thresholding so the rim cannot hide a real item.
+        diff *= _tray_interior(*diff.shape)
     otsu, _ = cv2.threshold(diff, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
     thr = max(min_diff, 4.0 * noise, otsu if min_diff >= MIN_DIFF else 0)
     _, mask = cv2.threshold(diff, thr, 255, cv2.THRESH_BINARY)
@@ -101,28 +160,31 @@ def find_object(frame: np.ndarray, ref: TrayReference, min_area_frac: float = 0.
     k_open = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5))
     mask = cv2.morphologyEx(mask, cv2.MORPH_CLOSE, k_close)
     mask = cv2.morphologyEx(mask, cv2.MORPH_OPEN, k_open)
-    contours, _ = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
-    if not contours:
+    # A thin closed rim encloses the whole tray without changing its interior.
+    # Count actual changed pixels and keep separate objects inside the rim.
+    count, _, stats, _ = cv2.connectedComponentsWithStats(mask)
+    if count <= 1:
         return None
-    best = max(contours, key=cv2.contourArea)
-    frame_area = frame.shape[0] * frame.shape[1]
-    frac = cv2.contourArea(best) / frame_area
+    best = 1 + np.argmax(stats[1:, cv2.CC_STAT_AREA])
+    x, y, w, h, area = stats[best].tolist()
+    frac = area / mask.size
     if frac < min_area_frac or frac > MAX_AREA_FRAC:
         return None
-    x, y, w, h = cv2.boundingRect(best)
     return Box(x, y, w, h, float(frac))
 
 
-def region_change(frame: np.ndarray, ref: TrayReference, x1: int, y1: int, x2: int, y2: int) -> float:
+def region_change(frame: np.ndarray, ref: TrayReference, x1: int, y1: int, x2: int, y2: int,
+                  *, tray_only: bool = False) -> float:
     """Mean grey-level change inside a box compared with the empty tray, after removing the global brightness shift.
     ~0-3 = same as the empty tray (a false detection on the background); a real item usually gives 8+."""
     if not ref.ready or x2 <= x1 or y2 <= y1:
         return 99.0
     gray = to_gray(frame).astype(np.float32)
     ref_gray = ref.gray if ref.gray.shape == gray.shape else cv2.resize(ref.gray, (gray.shape[1], gray.shape[0]))
-    signed = gray - ref_gray
-    signed -= np.median(signed)
-    return float(np.mean(np.abs(signed[y1:y2, x1:x2])))
+    diff = _tray_diff(gray, ref_gray)
+    if tray_only:
+        diff *= _tray_interior(*diff.shape)
+    return float(np.mean(diff[y1:y2, x1:x2]))
 
 
 def crop_box(frame: np.ndarray, box: Optional[Box], pad: float = 0.1) -> np.ndarray:

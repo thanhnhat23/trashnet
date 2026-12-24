@@ -18,7 +18,7 @@ import 'vision.dart';
 class StandaloneBackend implements Backend {
   StandaloneBackend(this._prefs) {
     _cfg = {
-      'tau': null, 'delta': null, 'blur_min': 40.0, 'min_area_frac': 0.015, 'vote_frames': 3,
+      'tau': null, 'delta': null, 'blur_min': 40.0, 'min_area_frac': 0.015, 'vote_frames': 5,
       'auto_interval_sec': 2.0, 'cooldown_sec': 3.0, 'capture': {'res': 'svga'},
       ...(jsonDecode(_prefs.getString('sa_cfg') ?? '{}') as Map<String, dynamic>),
     };
@@ -34,7 +34,7 @@ class StandaloneBackend implements Backend {
   final _ref = TrayReference();
   final _yolo = YoloClassifier();
   final _det = YoloDetector();
-  double _detConf = 0.3, _detTau = 0.45;
+  double _detConf = 0.20, _detTau = 0.35;
   final Map<String, DeviceClient> _dev = {};
   final Map<String, String> _source = {};
   final Map<String, bool> _online = {};
@@ -135,7 +135,7 @@ class StandaloneBackend implements Backend {
 
   Future<Map<String, dynamic>> _runDetect(DeviceClient cam, DeviceClient? act) async {
     final res = (_cfg['capture']?['res'] ?? 'svga') as String;
-    final n = ((_cfg['vote_frames'] ?? 3) as num).toInt();
+    final n = ((_cfg['vote_frames'] ?? 5) as num).toInt();
     final blurMin = ((_cfg['blur_min'] ?? 40) as num).toDouble();
     _setState('capture');
     final frames = <img.Image>[];
@@ -148,10 +148,11 @@ class StandaloneBackend implements Backend {
       frames.add(im); weights.add(sharpness(im).clamp(1.0, 1e9)); dets.add(await _locate(im, b));
     }
     if (!dets.any((d) => d != null)) return {'has_object': false};
-    final v = voteDets(dets, weights);
-    final best = v?.$2 ?? dets.firstWhere((d) => d != null)!;
     final tau = ((_cfg['det_tau'] ?? _detTau) as num).toDouble();
-    final uncertain = best.conf < tau;
+    final v = voteDets(dets, weights, tau);
+    final best = v?.$2 ?? dets.firstWhere((d) => d != null)!;
+    final votes = dets.whereType<Det>().where((d) => d.cls == best.cls && d.conf >= tau).length;
+    final uncertain = best.conf <= 0 || best.conf < tau || (best.label != 'other' && votes * 2 <= dets.length);
     final label = uncertain ? 'other' : best.label;
     final fi = dets.indexWhere((d) => d != null);
     final probs = v?.$1 ?? List.generate(labelIds.length, (k) => k == best.cls ? 1.0 : 0.0);
@@ -224,7 +225,7 @@ class StandaloneBackend implements Backend {
     final frames = <img.Image>[];
     final bytes = <Uint8List>[];
     final weights = <double>[];
-    final n = ((_cfg['vote_frames'] ?? 3) as num).toInt();
+    final n = ((_cfg['vote_frames'] ?? 5) as num).toInt();
     final blurMin = ((_cfg['blur_min'] ?? 40) as num).toDouble();
     for (var i = 0; i < n * 2 && frames.length < n; i++) {
       final b = await cam.capture(res: res, flash: true);

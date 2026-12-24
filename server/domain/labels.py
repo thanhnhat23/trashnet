@@ -8,14 +8,17 @@ _CANDIDATES = [
 ]
 
 
-def _load() -> list[dict]:
-    for path in _CANDIDATES:
+def _load(filename: str):
+    for candidate in _CANDIDATES:
+        path = candidate.with_name(filename)
         if path.exists():
-            return json.loads(path.read_text("utf-8"))["bins"]
-    raise FileNotFoundError("labels.json not found")
+            return json.loads(path.read_text("utf-8"))
+    raise FileNotFoundError(filename)
 
 
-BINS: list[dict] = _load()
+DETECT_CLASSES: list[str] = _load("detect_classes.json")
+DETECT_NAMES = {name.casefold(): name for name in DETECT_CLASSES}
+BINS: list[dict] = _load("labels.json")["bins"]
 LABEL_IDS: list[str] = [b["id"] for b in sorted(BINS, key=lambda b: b["bin"])]
 FALLBACK = "other"
 
@@ -24,7 +27,6 @@ CANONICAL_MAP = {
     "battery": "ewaste",
     "electronic": "ewaste",
     "ewaste": "ewaste",
-    "glass": "other",
     "mask": "other",
     "metal": "other",
     "other": "other",

@@ -124,6 +124,20 @@ h2:first-child { margin-top: 0; }
   border: 1px solid var(--line); border-radius: var(--radius);
   padding: 14px 16px; margin-bottom: 12px; background: var(--surface);
 }
+.panel.sensors {
+  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin-top: var(--s3); padding: 12px 0;
+}
+.sensors > div { display: grid; align-content: start; gap: 3px; padding: 0 clamp(8px, 1.4vw, 20px); }
+.sensors > div + div { border-left: 1px solid var(--line); }
+.sensors .small { margin-top: 0; }
+.sensors strong { font-size: clamp(1rem, 1.6vw, 1.35rem); }
+@media (max-width: 430px) {
+  .panel.sensors { grid-template-columns: 1fr; padding: 0 10px; }
+  .sensors > div { grid-template-columns: 1fr 1fr 1.15fr; align-items: center; padding: 8px 0; }
+  .sensors > div + div { border-left: 0; border-top: 1px solid var(--line); }
+  .sensors > div > :last-child { text-align: right; }
+}
 .panel > h3 {
   margin: 0 0 10px; font-family: var(--font-head); font-size: var(--fs-xs);
   font-weight: 700; color: var(--text-2); text-transform: uppercase; letter-spacing: 0.06em;
@@ -181,6 +195,7 @@ input:focus, select:focus { border-color: var(--primary); outline: none; box-sha
 .stage::after { bottom: 10px; right: 10px; border-width: 0 1.5px 1.5px 0; }
 .stage img { width: 100%; height: 100%; object-fit: contain; display: block; }
 .stage .bbox { position: absolute; border: 2px solid; pointer-events: none; z-index: 3; }
+.bbox-label { position: absolute; top: 0; left: 0; padding: 2px 5px; background: #172033; color: #fff; font-size: 12px; white-space: nowrap; }
 
 .fps {
   position: absolute; right: 10px; top: 10px; z-index: 3;
@@ -494,6 +509,12 @@ label.field { display: grid; grid-template-columns: 170px 1fr; align-items: cent
 .set-row input[type=range] { width: 140px; accent-color: var(--primary); padding: 0; border: 0; background: none; }
 .set-row .val { width: 48px; text-align: right; font-size: var(--fs-sm); font-family: var(--font-mono); }
 .set-row .unit { width: 52px; }
+.thresholds header > div { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.thresholds .set-name { gap: 8px; cursor: pointer; }
+.thresholds .set-name span { font-size: var(--fs-xs); }
+.thresholds .ctl .chipbtn { min-width: 98px; min-height: 32px; }
+.thresholds .ctl input[type=range] { width: clamp(140px, 26vw, 230px); min-width: 0; height: 30px; }
+.thresholds .set-row:first-of-type .set-name { font-weight: 700; }
 .chipbtn { min-height: 26px; font-size: var(--fs-xs); padding: 2px 8px; border-radius: var(--radius-xs); color: var(--text-2); background: var(--surface-2); }
 .chipbtn.on { color: var(--primary-fg); background: var(--primary); border-color: var(--primary); }
 details.set-adv { border-top: 1px solid var(--line); }

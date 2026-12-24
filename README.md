@@ -2,10 +2,10 @@
 
 # TrashNet — Smart Waste Sorting System Technical Specification
 
-**Automated 4-bin waste sorting system powered by `YOLO11s` (7-class) · `ESP32-CAM OV2640` · `ESP32 Actuator` · `FastAPI Studio` · `Flutter`**
+**Automated 4-bin waste sorting system powered by `YOLO11s` (6-class) · `ESP32-CAM OV2640` · `ESP32 Actuator` · `FastAPI Studio` · `Flutter`**
 
 ![Python](https://img.shields.io/badge/Python-3.13%20%7C%20FastAPI-0F766E?style=flat-square)
-![YOLO11s](https://img.shields.io/badge/YOLO11s-mAP50%2095.2%25%20%7C%204.7ms-1E293B?style=flat-square)
+![YOLO11s](https://img.shields.io/badge/YOLO11s-6%20classes-1E293B?style=flat-square)
 ![ESP-IDF](https://img.shields.io/badge/Firmware-ESP--IDF%20v5.4.4-0F766E?style=flat-square)
 ![WCAG](https://img.shields.io/badge/Web%20UI-WCAG%202.2%20AA%20%7C%20GZip-1E293B?style=flat-square)
 ![License](https://img.shields.io/badge/License-MIT-64748B?style=flat-square)
@@ -18,11 +18,10 @@
 
 | Specification | Value / Details |
 |---|---|
-| **Classification Pipeline** | **7 YOLO classes** (`Battery`, `Electronic`, `Glass`, `Mask`, `Metal`, `Paper`, `Plastic`) → mapped to **4 physical bins** |
+| **Classification Pipeline** | **6 YOLO classes** (`Battery`, `Electronic`, `Mask`, `Metal`, `Paper`, `Plastic`) → mapped to **4 physical bins** |
 | **Detection Model** | `YOLO11s` (`server/models/trashnet-det.pt`, `imgsz=640`, 9.42M parameters, 21.4 GFLOPs) |
-| **Measured Accuracy** | **`95.2%` mAP@50** (`81.0%` mAP@50-95 across 1,204 `val_mixed` images) · **`96.0%` 4-bin accuracy** on real ESP32-CAM frames (`val_real`) |
 | **Inference Latency (GPU)** | **`4.7 ms/frame`** (RTX 3050 Laptop 6 GB, FP16 AMP) · end-to-end capture & sort decision **`~0.4 – 0.8 s`** |
-| **Unified Dataset** | Single root `data/dataset/`: **7,000 base images** (`5,950 train` / `1,050 val`, balanced 1,000/class) + **340 real ESP32-CAM images** |
+| **Unified Dataset** | Single root `data/dataset/`: **6,000 base images** (`5,100 train` / `900 val`, balanced 1,000/class) + **430 real ESP32-CAM images** |
 | **IoT Hardware Nodes** | 1× `ESP32-CAM` (OV2640, SVGA `800×600`, MJPEG `:81` + HTTP `:80`) + 1× `ESP32 DevKit` (3 Servos, 2× HC-SR04, HX711 5 kg, I2C LCD 16×2, 2 LEDs) |
 | **Discovery & Provisioning** | Zero-config: **mDNS (`_trashnet._tcp`) + UDP Beacon (`:5005`) + HTTP Heartbeat (15 s)** + **All-channel ESP-NOW Wi-Fi sync (`ch 1..13`)** |
 | **Web Studio UI** | `FastAPI` + Vanilla ES Modules (Light-first 2-color `#0F766E` / `#1E293B`, 100% inline SVG, GZip `-61%` to `-85.5%`, **WCAG 2.2 AA** compliant) |
@@ -46,55 +45,26 @@
 
 ---
 
-## 3. AI Classification Specification (7 YOLO Classes → 4 Physical Bins)
+## 3. AI Classification Specification (6 YOLO Classes → 4 Physical Bins)
 
 ### 3.1. Class-to-Bin Mapping & Sensor Assignment
 
 | YOLO ID | Raw Class | Bin ID (`shared/labels.json`) | Physical Bin | Tray Angle | Dedicated Bin Sensors |
 |:---:|---|---|---|---:|---|
-| `5` | **Paper** | `paper` | **Bin 1 · Paper** | `0°` (Home) | — |
+| `4` | **Paper** | `paper` | **Bin 1 · Paper** | `0°` (Home) | — |
 | `0` | **Battery** | `ewaste` | **Bin 2 · Battery & Electronic** | `+90°` (Right) | 5 kg Load Cell + HX711 (weight measurement & value calculation) |
 | `1` | **Electronic** | `ewaste` | **Bin 2 · Battery & Electronic** | `+90°` (Right) | 5 kg Load Cell + HX711 (full flag at `≥ 4,000 g`) |
-| `2` | **Glass** | `other` | **Bin 3 · Other** | `−90°` (Left) | CB1 ultrasonic fill sensor (`≤ 3.0 cm`) + CB2 hands-free lid sensor |
-| `3` | **Mask** | `other` | **Bin 3 · Other** | `−90°` (Left) | CB1 fill sensor + CB2 automatic lid |
-| `4` | **Metal** | `other` | **Bin 3 · Other** | `−90°` (Left) | CB1 fill sensor + CB2 automatic lid |
-| `6` | **Plastic** | `plastic` | **Bin 4 · Plastic** | `+180°` (Back) | — |
+| `2` | **Mask** | `other` | **Bin 3 · Other** | `−90°` (Left) | CB1 fill sensor + CB2 automatic lid |
+| `3` | **Metal** | `other` | **Bin 3 · Other** | `−90°` (Left) | CB1 fill sensor + CB2 automatic lid |
+| `5` | **Plastic** | `plastic` | **Bin 4 · Plastic** | `+180°` (Back) | — |
 
-> **Safe Fallback Policy:** Whenever prediction confidence falls below `det_tau` (default `0.30` for live OV2640 operation, configured in `server/models/det_metrics.json`), the item is flagged `uncertain = true` and routed to **Bin 3 (`other`)** to prevent contaminating recyclable streams.
+> Paper, Battery/Electronic and Plastic require a majority of frames supporting their bin and confidence at or above `det_tau` (at least 3 of 5 frames). The default decision thresholds are 0.20 for Paper and Battery and 0.35 for Electronic and Plastic. Adjust each class in **Cài đặt → Ngưỡng theo lớp** or select **Theo chung** to follow the global threshold. Detection starts at 0.20. A single unrecognized item goes to bin 3. Capture an empty-tray reference so the camera can detect items missed by YOLO. An empty tray or multiple items do not trigger sorting.
 
 ### 3.2. Dataset Architecture & Anti-Overfitting Training Pipeline
 
-- **Active Learning Base (`ml/active_learning_7cls.py`):** 7,000 curated source images balanced at exactly `1,000 images/class` (zero `Bio`, zero corrupted files, longest edge downscaled `≤ 1280px`), stratified `85% train (5,950)` / `15% val (1,050)`.
-- **Real ESP32-CAM Domain Set (`data/dataset/raw/` & `labeled/`):** 340 verified OV2640 captures (`Paper: 100`, `Plastic: 60`, `Battery: 50`, `Electronic: 50`, `Mask: 40`, `Metal: 35`, `Glass: 5`), split via strided 4-frame group blocks `75/25` (`263 train_real` / `77 val_real`) to prevent adjacent-frame leakage.
-- **2-Stage Domain Fine-Tuning (`ml/degrade_detect.py` + `ml/train_detect.py`):**
-  - **Stage 1 (15 epochs, 4,726 images):** `4,200` base pool (70% clean + 30% synthetic OV2640 blur/highlight degradation) + `train_real × 2`; `freeze=10`, `SGD`, `lr0=0.002`, `cos_lr`, `dropout=0.15`, `weight_decay=0.0015`.
-  - **Stage 2 (12 epochs, 1,926 images):** `1,400` balanced replay + `train_real × 2`; `freeze=6`, `lr0=0.0005`, `dropout=0.20`; `best.pt` checkpoint selected on `val_mixed` (`1,204` images = `val_real × 2` + `1,050 base/val`).
+The six classes in `shared/detect_classes.json` use IDs 0–5. The base split has 5,100 training and 900 validation images. The camera split has 330 training and 100 validation images. Keep the reviewed labels even when a camera filename uses an older category.
 
-### 3.3. Empirical Evaluation Metrics
-
-#### A. Detection Performance on `val_mixed` (`1,204` images · `1,277` instances)
-
-| Class | Images | Instances | Precision | Recall | mAP@50 | mAP@50-95 |
-|---|---:|---:|---:|---:|---:|---:|
-| **All (7 classes)** | **1,204** | **1,277** | **91.1%** | **91.2%** | **95.2%** | **81.0%** |
-| `Paper` | 198 | 201 | 97.0% | 98.5% | 99.2% | 87.5% |
-| `Mask` | 166 | 168 | 99.4% | 96.9% | 99.1% | 87.3% |
-| `Battery` | 174 | 187 | 93.5% | 95.2% | 98.2% | 80.6% |
-| `Glass` | 152 | 152 | 89.1% | 92.8% | 97.6% | 81.0% |
-| `Metal` | 166 | 186 | 92.1% | 93.9% | 97.6% | 85.8% |
-| `Plastic` | 174 | 184 | 89.1% | 89.7% | 93.5% | 80.2% |
-| `Electronic` | 174 | 199 | 77.8% | 71.4% | 81.2% | 65.0% |
-
-#### B. 4-Bin Confusion Matrix on Real ESP32-CAM Frames (`val_real`, 77 images)
-
-> At `det_conf = 0.25`, `det_tau = 0.62`: **4-bin sorting accuracy reaches `96.0%`** (**Bin 1 Paper: 24/24 = 100%**, **Bin 2 E-waste: 23/24 = 95.8%**).
-
-| Ground Truth \ Predicted | Bin 1 · Paper | Bin 2 · E-waste | Bin 3 · Other | Bin 4 · Plastic | Missed (`bg`) |
-|---|---:|---:|---:|---:|---:|
-| **Paper** | **24** | 0 | 0 | 0 | 0 |
-| **E-waste** (`Battery` + `Electronic`) | 0 | **23** | 1 | 0 | 0 |
-| **Other** (`Glass` + `Mask` + `Metal`) | 0 | 3 | **11** | 3 | 0 |
-| **Plastic** | 0 | 1 | 0 | **9** | 2 |
+Run `run_train.bat` to prepare both stages, train, evaluate and deploy. The previous checkpoint provides initial weights. Use the new evaluation reports for six-class metrics.
 
 ---
 
@@ -135,7 +105,7 @@ Both web interfaces share the **TrashNet Studio** design system (Light-first `#F
 | Application | Port | Capabilities |
 |---|---|---|
 | **TrashNet Smart Sorter** (`run_server.bat`) | `:8000` | 5 views: **Live** (MJPEG viewfinder + AI verdict + manual 4-bin/lid/dump remote), **History** (Card Grid + Table + Lightbox + CSV export), **Stats** (Bar/Donut charts + weight/value totals), **Devices** (servo calibration, bin trim, HX711 tare/cal, config backup/restore), **Settings** |
-| **TrashNet Dataset Collector** (`run_collect.bat`) | `:8010` | 7-class dataset capture studio: auto-discovers ESP32-CAM IP, one-key capture (`Space`), YOLO auto-box & prediction, interactive 8-handle Canvas editor + 1-click **X-AnyLabeling (`X`)** round-trip sync, searchable **Raw Gallery** by class |
+| **TrashNet Dataset Collector** (`run_collect.bat`) | `:8010` | 6-class dataset capture studio: auto-discovers ESP32-CAM IP, one-key capture (`Space`), YOLO auto-box & prediction, interactive 8-handle Canvas editor + 1-click **X-AnyLabeling (`X`)** round-trip sync, searchable **Raw Gallery** by class |
 
 ### Verified Performance (`/webperf`) & Accessibility (`/a11y`) Benchmarks
 
@@ -152,11 +122,11 @@ Both web interfaces share the **TrashNet Studio** design system (Light-first `#F
 ```text
 trashnet/
 ├── server/                 # FastAPI backend (:8000), collect_app.py (:8010), vanilla ES module web UI
-│   ├── models/             # trashnet-det.pt (YOLO11s 7-class) + det_metrics.json
+│   ├── models/             # trashnet-det.pt (YOLO11s 6-class) + det_metrics.json
 │   └── web/                # TrashNet Studio frontend (no build step required)
 ├── firmware/               # ESP-IDF v5.4.4 firmware (cam/, actuator/, tn_common/)
 ├── ml/                     # Active Learning (active_learning_7cls.py), degrade_detect.py, train_detect.py, eval_detect7.py
-├── data/dataset/           # Unified dataset (raw/ 340 ESP32-CAM photos, labeled/, base/data.yaml)
+├── data/dataset/           # Unified dataset (raw/ 430 ESP32-CAM photos, labeled/, base/data.yaml)
 ├── mobile/                 # Flutter mobile app (Android/iOS)
 ├── docs/                   # Use Case, IoT Workflow, and Circuit Wiring diagrams (.png/.svg)
 └── shared/                 # labels.json (4-bin schema), device-api.md (HTTP/UDP/mDNS contract)

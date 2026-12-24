@@ -25,9 +25,11 @@ class FakeState:
                       "trim_ms": [0, 0, 0, 0]}
         self.calls: list[str] = []
         self.full = [False, False, False, False]
+        self.lid_open = False
         self.item_g: float | None = 120.0   # what the fake scale reports for a bin-2 item (None: could not weigh)
         self.item_job = ""
         self.scale_ok = True
+        self.weight_g = 0.0
         self.calib_saved = True       # False: a freshly erased board (server should restore its backup)
         self.calib_ver = 1
         self.scale_saved = True
@@ -95,7 +97,8 @@ def actuator_app(st: FakeState, job_seconds: float = 0.4) -> FastAPI:
                 "step": "idle", "full": list(st.full), "bin1_full": st.full[0], "needs_home": False,
                 "fill_cm": [None, None, 3.0 if st.full[2] else 12.0, None],   # only the lid bin has the distance sensor
                 "dist_full_cm": 3.0 if st.full[2] else 12.0, "dist_lid_cm": 78.0,
-                "weight_g": 0.0 if st.scale_ok else None, "scale_ok": st.scale_ok, "scale_stable": True,
+                "lid_detected": False, "lid_open": st.lid_open,
+                "weight_g": st.weight_g if st.scale_ok else None, "scale_ok": st.scale_ok, "scale_stable": True,
                 "scale_cal": True, "scale_raw": 0, "calib_ver": st.calib_ver, "calib_saved": st.calib_saved,
                 "scale_saved": st.scale_saved, "scale_rev": st.scale_rev, "scale_bin": 2, "lid_bin": 3,
                 "last_item_g": st.item_g if st.item_job else None, "last_item_job": st.item_job}
@@ -148,6 +151,8 @@ def actuator_app(st: FakeState, job_seconds: float = 0.4) -> FastAPI:
         if time.time() < st.busy_until:
             return Response('{"error":"busy"}', status_code=409, media_type="application/json")
         st.calls.append(path)
+        if path == "/servo" and "lid" in body:
+            st.lid_open = body["lid"] == "open"
         st.job_id = f"job{len(st.actions) + len(st.calls)}"
         st.busy_until = time.time() + 0.2
         return Response(f'{{"job_id":"{st.job_id}"}}', status_code=202, media_type="application/json")

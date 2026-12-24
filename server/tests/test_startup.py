@@ -20,6 +20,8 @@ class SlowClassifier(Classifier):
 
 def _app(tmp_path, cls):
     c = Container(Settings(tmp_path / "s.json"), cls, HistoryRepo(tmp_path / "h.db", tmp_path / "t"))
+    c.detector.model_path = tmp_path / "none-det.pt"
+    cls.model_path = tmp_path / "none.pt"
     return c, create_app(c, network=False, background_models=True)
 
 
@@ -43,7 +45,6 @@ def test_api_answers_while_models_load(tmp_path):
 
 def test_missing_models_end_in_error_not_loading(tmp_path):
     c, app = _app(tmp_path, Classifier(model_path=tmp_path / "none.pt"))
-    c.detector.model_path = tmp_path / "none-det.pt"
     with TestClient(app) as cli:
         for _ in range(50):
             if cli.get("/api/v1/health").json()["model"]["state"] != "loading":

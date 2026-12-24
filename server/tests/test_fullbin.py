@@ -7,10 +7,47 @@ from test_detect import _use_detector
 BROWN = (60, 60, 140)   # BGR; the fake detector calls this class 2 (Battery & co): bin 3
 
 
+def test_manual_lid_pauses_auto_until_closed(env):
+    st = env.devices.state
+    _use_detector(env)
+    st.object, st.color = True, BLUE
+    env.container.cfg.update({"auto_interval_sec": 0.15})
+    url = "/actuator/control"
+    assert env.client.post(url, json={"action": "lid_open"}).is_success
+    env.client.post("/sort/auto", json={"enabled": True})
+    try:
+        time.sleep(3.6)
+        assert env.client.get("/actuator/status").json()["lid_open"]
+        assert not st.actions and "capture" not in st.calls
+        assert env.client.post(url, json={"action": "lid_close"}).is_success
+        for _ in range(60):
+            if st.actions:
+                break
+            time.sleep(0.1)
+        assert st.actions and st.actions[0]["bin"] == 1
+    finally:
+        env.client.post("/sort/auto", json={"enabled": False})
+
+
 def _sort(env, color):
     env.devices.state.object = True
     env.devices.state.color = color
     return env.client.post("/sort/capture", json={}).json()
+
+
+def test_recheck_full_when_busy_job_finishes(env, monkeypatch):
+    st = env.devices.state
+    env.client.post("/camera/reference")
+    attempts = []
+
+    async def busy_then_full(bin_no, label, name):
+        attempts.append(bin_no)
+        st.full[bin_no - 1] = True
+        return 409, {"error": "busy"}
+
+    monkeypatch.setattr(env.container.act, "action", busy_then_full)
+    blocked = _sort(env, GRAY)
+    assert blocked["error"] == "bin_full" and attempts == [3]
 
 
 def _events(q):

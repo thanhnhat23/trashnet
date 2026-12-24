@@ -3,8 +3,22 @@ import 'dart:typed_data';
 
 import 'package:ultralytics_yolo/ultralytics_yolo.dart';
 
-/// Class order shared with the server / training: paper, glass, other, plastic.
-const labelIds = ['paper', 'glass', 'other', 'plastic'];
+int _binIndex(String name) {
+  switch (name.trim().toLowerCase()) {
+    case 'battery':
+    case 'electronic':
+      return labelIds.indexOf('ewaste');
+    case 'mask':
+    case 'metal':
+      return labelIds.indexOf('other');
+    default:
+      final index = labelIds.indexOf(name.trim().toLowerCase());
+      return index < 0 ? labelIds.indexOf('other') : index;
+  }
+}
+
+/// Class order shared with the server / training: paper, ewaste, other, plastic.
+const labelIds = ['paper', 'ewaste', 'other', 'plastic'];
 
 class Decision {
   final String label;
@@ -58,13 +72,13 @@ class YoloClassifier {
     if (cls is List) {
       for (final c in cls) {
         final name = '${(c as Map)['className'] ?? c['name'] ?? c['label']}';
-        final i = labelIds.indexOf(name);
-        if (i >= 0) out[i] = ((c['confidence'] ?? c['score'] ?? 0) as num).toDouble();
+        final i = _binIndex(name);
+        if (i >= 0) out[i] += ((c['confidence'] ?? c['score'] ?? 0) as num).toDouble();
       }
     } else if (cls is Map) {
       final name = '${cls['className'] ?? cls['name']}';
-      final i = labelIds.indexOf(name);
-      if (i >= 0) out[i] = ((cls['confidence'] ?? 0) as num).toDouble();
+      final i = _binIndex(name);
+      if (i >= 0) out[i] += ((cls['confidence'] ?? 0) as num).toDouble();
     }
     final s = out.fold(0.0, (a, b) => a + b);
     return s > 0 ? out.map((v) => v / s).toList() : out;
@@ -84,18 +98,24 @@ class Det {
 Det? bestDet(List<Det> ds) => ds.isEmpty ? null : (ds.toList()..sort((a, b) => b.conf.compareTo(a.conf))).first;
 
 /// Weighted class vote over frames; returns (class probabilities, best box of the winning class) or null.
-(List<double>, Det)? voteDets(List<Det?> per, List<double> w) {
+(List<double>, Det)? voteDets(List<Det?> per, List<double> w, [double tau = 0.35]) {
   final score = List.filled(labelIds.length, 0.0);
   for (var i = 0; i < per.length; i++) { final d = per[i]; if (d != null) score[d.cls] += d.conf * w[i]; }
   final total = score.fold(0.0, (a, b) => a + b);
   if (total <= 0) return null;
   var win = 0;
   for (var k = 1; k < score.length; k++) { if (score[k] > score[win]) win = k; }
-  final c = per.whereType<Det>().where((d) => d.cls == win).toList();
+  final eligible = per.whereType<Det>().where((d) => d.conf > 0 && d.conf >= tau).toList();
+  final counts = List.filled(labelIds.length, 0);
+  for (final d in eligible) { counts[d.cls]++; }
+  final majority = counts.indexWhere((count) => count * 2 > per.length);
+  if (majority >= 0) win = majority;
+  final source = majority >= 0 ? eligible : per.whereType<Det>();
+  final c = source.where((d) => d.cls == win).toList();
   final best = (c..sort((a, b) => b.conf.compareTo(a.conf))).first;
-  final agree = c.length / per.whereType<Det>().length;
   final mean = c.fold(0.0, (a, d) => a + d.conf) / c.length;
-  return (score.map((v) => v / total).toList(), Det(best.x1, best.y1, best.x2, best.y2, mean * (0.6 + 0.4 * agree), win));
+  final probs = majority >= 0 ? counts.map((v) => v / eligible.length).toList() : score.map((v) => v / total).toList();
+  return (probs, Det(best.x1, best.y1, best.x2, best.y2, majority >= 0 ? math.max(tau, mean) : mean, win));
 }
 
 /// On-device YOLO11n detection (TFLite) through ultralytics_yolo.
@@ -109,13 +129,13 @@ class YoloDetector {
 
   bool get ready => _yolo != null;
 
-  Future<List<Det>> detect(Uint8List jpeg, {double conf = 0.3}) async {
+  Future<List<Det>> detect(Uint8List jpeg, {double conf = 0.20}) async {
     final res = await _yolo!.predict(jpeg, confidenceThreshold: conf);
     final out = <Det>[];
     for (final b in (res['boxes'] ?? res['detections'] ?? []) as List) {
       final m = b as Map;
       final name = '${m['className'] ?? m['class'] ?? m['name']}';
-      final k = labelIds.indexOf(name);
+      final k = _binIndex(name);
       if (k < 0) continue;
       final c = ((m['confidence'] ?? m['score'] ?? 0) as num).toDouble();
       if (c < conf) continue;

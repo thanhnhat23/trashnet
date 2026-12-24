@@ -87,6 +87,15 @@ def read_labels(path: Path):
     return np.array(cls, int), np.array(box, float).reshape(-1, 4)
 
 
+def prediction_arrays(result, names):
+    """Map by name so old checkpoint IDs never become a different class."""
+    b = result.boxes
+    ids = np.array([names.index(result.names[int(i)]) if result.names[int(i)] in names else -1
+                    for i in b.cls.tolist()], dtype=int)
+    keep = ids >= 0
+    return ids[keep], b.xywhn.cpu().numpy()[keep], b.conf.cpu().numpy()[keep]
+
+
 def read_names(yaml_path: Path) -> list[str]:
     import yaml
     names = yaml.safe_load(yaml_path.read_text("utf-8"))["names"]
@@ -131,9 +140,9 @@ def cmd_score(a) -> None:
                                                quantize=16 if use_fp16 else None,
                                                stream=True, verbose=False)):
             gc, gb = read_labels(lab_dir / f"{path.stem}.txt")
-            b = r.boxes
-            s = score_image(gc, gb, b.cls.cpu().numpy(), b.xywhn.cpu().numpy(), b.conf.cpu().numpy(), a.low)
-            pred = [f"{names[int(c)]}:{float(p):.2f}" for c, p in zip(b.cls.tolist(), b.conf.tolist()) if p >= a.low]
+            pc, pb, confidence = prediction_arrays(r, names)
+            s = score_image(gc, gb, pc, pb, confidence, a.low)
+            pred = [f"{names[int(c)]}:{float(p):.2f}" for c, p in zip(pc, confidence) if p >= a.low]
             rows.append({"image": path.name, **s, "labels": "+".join(names[c] for c in gc),
                          "pred": " ".join(pred)})
         n = min(i + a.chunk, len(imgs))
@@ -198,6 +207,12 @@ def cmd_pool(a) -> None:
         if img.with_suffix(".json").exists():
             import json
             meta = json.loads(img.with_suffix(".json").read_text("utf-8"))
+        # Saved guesses from older models have different numeric IDs.
+        if meta.get("item") and txt.exists():
+            item = meta["item"]
+            rows_txt = [f"{names.index(item)} {line.split(maxsplit=1)[1]}" for line in txt.read_text("utf-8").splitlines()
+                        if line.strip() and item in names]
+            (batch / "labels" / f"{stem}.txt").write_text("".join(row + "\n" for row in rows_txt), "utf-8")
         rows.append({"image": f"{stem}.jpg", "why": meta.get("why", "empty_tray" if tag == "empty_" else ""),
                      "item": meta.get("item") or "", "item_conf": meta.get("item_conf") or "", "src": str(img)})
     (batch / "labels" / "classes.txt").write_text("\n".join(names) + "\n", "utf-8")
@@ -278,7 +293,7 @@ def cmd_merge(a) -> None:
 
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("--data", type=Path, default=ROOT / "data" / "detect")
+    ap.add_argument("--data", type=Path, default=ROOT / "data" / "dataset" / "base")
     ap.add_argument("--split", default="train")
     ap.add_argument("--prefix", default="p2_", help="only images whose name starts with this ('' = all)")
     ap.add_argument("--weights", type=Path, default=None)

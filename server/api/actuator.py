@@ -71,6 +71,8 @@ async def control(request: Request, c: Control):
     except DeviceError as exc:
         raise HTTPException(502, str(exc))
     code, body = res if isinstance(res, tuple) else (200, res)
+    if isinstance(body, dict) and body.get("error") == "bin_full":
+        raise HTTPException(409, f"Ngăn {c.bin} đã đầy, hãy đổ rác trước khi chạy")
     if code == 409 or (isinstance(body, dict) and body.get("error") == "busy"):
         raise HTTPException(409, "Actuator đang bận, thử lại sau")
     if isinstance(body, dict) and body.get("error"):

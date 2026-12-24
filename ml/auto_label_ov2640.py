@@ -13,7 +13,7 @@ from pathlib import Path
 
 from ultralytics import YOLO
 
-CLASSES = ["Battery", "Electronic", "Glass", "Mask", "Metal", "Paper", "Plastic"]
+from detect_classes import CLASSES
 FOLDER_TO_ID = {name.lower(): idx for idx, name in enumerate(CLASSES)}
 IMG_EXTS = {".jpg", ".jpeg", ".png", ".bmp", ".webp"}
 
@@ -87,6 +87,7 @@ def main() -> None:
                 xywhn = boxes.xywhn.cpu().tolist()
                 clss = [int(c) for c in boxes.cls.cpu().tolist()]
                 for (xc, yc, w, h), pred_cid in zip(xywhn, clss):
+                    pred_cid = FOLDER_TO_ID.get(res.names[pred_cid].lower(), folder_cid)
                     use_cid = pred_cid if args.keep_pred_class else folder_cid
                     if not args.keep_pred_class and pred_cid != folder_cid:
                         st["cls_fixed"] += 1

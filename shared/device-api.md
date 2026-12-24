@@ -1,4 +1,4 @@
-﻿# ESP32 device HTTP contract (v1)
+# ESP32 device HTTP contract (v1)
 
 Used by both the PC server (`server/`) and the Flutter app (`mobile/`).
 All responses are JSON unless noted. Auth: if the device has a key stored
@@ -76,7 +76,7 @@ Hold BOOT 5 s to erase WiFi credentials and return to provisioning.
 | Bin | Sensor | Full when |
 |---|---|---|
 | 1 Giấy, 4 Nhựa | none | never reported full |
-| 2 Thủy tinh | HX711 load cell | weight >= `scale_full_g` (release 100 g below) |
+| 2 Pin & Điện tử | HX711 load cell | weight >= `scale_full_g` (release 100 g below) |
 | 3 Rác khác (`lid_bin`) | CB1 (G19/G35) under the lid + CB2 (G21/G34) beside it | CB1 distance <= `full_cm` (3.0 cm); a blind-zone reading (< 2 cm) counts as full |
 
 * `full[]` therefore has at most two `true` entries (bin 3 by distance, bin 2 by weight); `bin1_full` is kept for old clients and is always the flag of bin 1.

@@ -2,13 +2,15 @@
 import re
 from typing import Optional
 
-LABELS = ["paper", "glass", "other", "plastic"]
-FOLDER_LABEL = {"paper": "paper", "glass": "glass", "plastic": "plastic", "other": "other", "metal": "other"}
+LABELS = ["paper", "ewaste", "other", "plastic"]
+FOLDER_LABEL = {"paper": "paper", "ewaste": "ewaste", "battery": "ewaste", "electronic": "ewaste", "plastic": "plastic", "other": "other", "metal": "other"}
 
 # Ordered (label, subtype, prefix) rules; the first match wins.
 PREFIX_RULES = [
     ("other", "biological", "biological"),
-    ("other", "battery", "battery"),
+    ("ewaste", "battery", "battery"),
+    ("ewaste", "electronic", "electronic"),
+    ("ewaste", "electronic", "ewaste"),
     ("other", "trash", "trash"),
     ("other", "metal", "beverage cans"),
     ("other", "metal", "spray cans"),
@@ -16,15 +18,12 @@ PREFIX_RULES = [
     ("other", "metal", "metal containers"),
     ("other", "metal", "other metal"),
     ("other", "metal", "metal"),
+    ("other", "mask", "mask"),
     ("paper", "paper", "clean_paper"),
     ("paper", "cardboard", "clean_cardboard"),
     ("paper", "paper", "paper_cups"),
     ("paper", "paper", "paper"),
     ("paper", "cardboard", "cardboard"),
-    ("glass", "glass", "brown-glass"),
-    ("glass", "glass", "green-glass"),
-    ("glass", "glass", "white-glass"),
-    ("glass", "glass", "glass"),
     ("plastic", "plastic", "plastic"),
 ]
 

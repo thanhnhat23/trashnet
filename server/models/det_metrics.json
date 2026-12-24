@@ -1,16 +1,8 @@
 {
   "model": "trashnet-det.pt",
-  "source": "OV2640 2-stage anti-overfit fine-tuning (YOLO11s 7-class, Stage 1: 15 ep 4726 imgs freeze=10 -> Stage 2: 12 ep 1926 imgs freeze=6)",
-  "trained_at": "2026-12-13",
-  "classes": ["Battery", "Electronic", "Glass", "Mask", "Metal", "Paper", "Plastic"],
-  "map50": 0.952,
-  "map50_95": 0.810,
-  "precision": 0.911,
-  "recall": 0.912,
-  "val_images": 1204,
+  "classes": ["Battery", "Electronic", "Mask", "Metal", "Paper", "Plastic"],
   "imgsz": 640,
-  "conf": 0.25,
+  "conf": 0.20,
   "conf_low": 0.10,
-  "tau": 0.30,
-  "note": "Evaluated via ml/eval_detect7.py on val_real (77 OV2640 photos: 96.0% 4-bin accuracy at tau=0.62, macro-F1=0.811 at conf=0.25; Paper 24/24, E-waste 23/24) and val_mixed (1204 images: mAP50=0.952, mAP50-95=0.810)."
+  "tau": 0.35
 }
