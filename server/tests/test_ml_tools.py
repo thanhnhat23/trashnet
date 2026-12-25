@@ -13,6 +13,57 @@ import eval_detect7 as ev  # noqa: E402
 NAMES = ["Battery", "Electronic", "Mask", "Metal", "Paper", "Plastic"]
 
 
+def test_training_plots_checked_in_place_and_reject_stale_files(tmp_path):
+    import os
+    import pytest
+    from train_detect import check_plots, publish_results
+
+    files = ("results.csv", "args.yaml", "results.png", "confusion_matrix.png", "confusion_matrix_normalized.png")
+    for name in files:
+        (tmp_path / name).write_bytes(name.encode())
+    check_plots(tmp_path)
+    assert {p.name for p in tmp_path.iterdir()} == set(files)
+    published = tmp_path / "results"
+    publish_results(tmp_path, published)
+    (published / "results.png").write_bytes(b"old")
+    publish_results(tmp_path, published)
+    assert {p.name for p in published.iterdir()} == set(files)
+    for name in files:
+        assert (published / name).read_bytes() == (tmp_path / name).read_bytes()
+    os.utime(tmp_path / "confusion_matrix.png", (100, 100))
+    with pytest.raises(RuntimeError, match="stale"):
+        check_plots(tmp_path)
+
+
+def test_ov2640_validation_unique_and_six_classes(tmp_path):
+    import pytest
+    from degrade_detect import split_real_dataset, build_degraded_and_yamls
+    from train_detect import check_stage_yaml, check_classes
+
+    src, base = tmp_path / "labeled", tmp_path / "base"
+    for folder in (src / "images", src / "labels", base / "train/images", base / "train/labels", base / "val/images"):
+        folder.mkdir(parents=True)
+    for i in range(16):
+        # Final group contains one copy of a training image and one repeated validation image.
+        (src / "images" / f"{i:02}.jpg").write_bytes(bytes([{12: 0, 15: 14}.get(i, i)]))
+        (src / "labels" / f"{i:02}.txt").write_text("1 0.5 0.5 0.2 0.2")
+    (base / "val/images/item.jpg").write_bytes(b"base")
+    (base / "train/images/copy.jpg").write_bytes(b"base")
+    (base / "train/labels/copy.txt").write_text("0 0.5 0.5 0.2 0.2")
+    train, val = split_real_dataset([src], tmp_path)
+    assert len(train) == 12 and len(val) == 2
+    build_degraded_and_yamls(base, tmp_path, train, val, deg_prob=0)
+    mixed = (tmp_path / "val_mixed.txt").read_text().splitlines()
+    assert len(mixed) == len(set(mixed)) == 3
+    for stage in (1, 2):
+        check_stage_yaml(tmp_path / f"data_stage{stage}.yaml")
+        assert len((tmp_path / f"stage{stage}_train.txt").read_text().splitlines()) == 24
+    with pytest.raises(ValueError):
+        check_classes(NAMES + ["extra"], "old model")
+    with pytest.raises(ValueError):
+        check_classes(NAMES[::-1], "wrong order")
+
+
 def test_training_and_bin_order():
     from detect_classes import CLASSES
     from domain import labels

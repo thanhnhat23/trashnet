@@ -7,7 +7,7 @@ Key anti-overfitting design:
   3. Retains a large, balanced 6-class general pool (up to 4,200 images from base/train, 30% degraded)
      and caps real-image oversampling at x2 (never x6) so the model cannot memorize white-tray backgrounds
      or forget items already in the original dataset.
-  4. Validates checkpoint selection on `val_mixed` (`val_real` x2 + `base/val`) so `best.pt`
+  4. Validates checkpoint selection on `val_mixed` (unique `val_real` + `base/val`) so `best.pt`
      must perform well on BOTH real OV2640 images AND all 6 original dataset classes.
 
 Usage:
@@ -16,6 +16,8 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import hashlib
+import json
 import shutil
 import zlib
 from collections import defaultdict
@@ -49,11 +51,27 @@ def degrade_ov2640(img: np.ndarray, level: int, rng: np.random.Generator) -> np.
 def primary_class(label_path: Path) -> int:
     if not label_path.exists():
         return -1
+    first = -1
     for line in label_path.read_text(encoding="utf-8").splitlines():
         parts = line.strip().split()
         if parts:
-            return int(parts[0])
-    return -1
+            cid = int(parts[0])
+            if not 0 <= cid < len(CLASSES):
+                raise ValueError(f"{label_path}: invalid class ID {cid}")
+            if first == -1:
+                first = cid
+    return first
+
+
+def unique_images(paths, seen: set[bytes]) -> list[Path]:
+    """Keep the first instance even when another copy has a different filename."""
+    result = []
+    for path in paths:
+        digest = hashlib.sha256(path.read_bytes()).digest()
+        if digest not in seen:
+            seen.add(digest)
+            result.append(path)
+    return result
 
 
 def split_real_dataset(sources: list[Path], out_root: Path, group_size: int = 4) -> tuple[list[Path], list[Path]]:
@@ -87,6 +105,7 @@ def split_real_dataset(sources: list[Path], out_root: Path, group_size: int = 4)
 
     train_paths: list[Path] = []
     val_paths: list[Path] = []
+    seen_images: set[bytes] = set()
 
     print("=== Bước 1.3: Tách train_real / val_real (strided group split 75/25 chống học vẹt & rò rỉ frame) ===")
     for cid in sorted(by_cls):
@@ -106,12 +125,18 @@ def split_real_dataset(sources: list[Path], out_root: Path, group_size: int = 4)
             if not va_items and len(tr_items) >= 4:
                 va_items.append(tr_items.pop())
 
-        for src_i, src_l in tr_items:
+        # Deduplicate after grouping so later frames stay in their original split.
+        labels = dict(items)
+        tr_items = unique_images((p for p, _ in tr_items), seen_images)
+        va_items = unique_images((p for p, _ in va_items), seen_images)
+        for src_i in tr_items:
+            src_l = labels[src_i]
             dst_i = train_img / src_i.name
             shutil.copy2(src_i, dst_i)
             shutil.copy2(src_l, train_lbl / src_l.name)
             train_paths.append(dst_i)
-        for src_i, src_l in va_items:
+        for src_i in va_items:
+            src_l = labels[src_i]
             dst_i = val_img / src_i.name
             shutil.copy2(src_i, dst_i)
             shutil.copy2(src_l, val_lbl / src_l.name)
@@ -130,6 +155,7 @@ def build_degraded_and_yamls(
     max_p2: int = 4200,
     deg_prob: float = 0.30,
     seed: int = 42,
+    required: frozenset[str] = frozenset(),
 ) -> None:
     """Build 6-class anti-forgetting pool directly from native 6-class base/ + Stage 1/2 YAMLs."""
     rng = np.random.default_rng(seed)
@@ -142,32 +168,41 @@ def build_degraded_and_yamls(
     for d in (deg_img_dir, deg_lbl_dir):
         d.mkdir(parents=True, exist_ok=True)
 
+    clean_val = (
+        sorted(p for p in clean_val_img_dir.iterdir() if p.is_file() and p.suffix.lower() in IMG_EXTS)
+        if clean_val_img_dir.exists()
+        else []
+    )
+    # Exclude validation copies before sampling or applying degradation.
+    seen: set[bytes] = set()
+    val_mixed = unique_images(val_real + clean_val, seen)
+    train_real = unique_images(train_real, seen)
+    candidates = sorted(p for p in src_img_dir.iterdir() if p.is_file() and p.suffix.lower() in IMG_EXTS)
     m_files: list[Path] = []
     p2_all: list[Path] = []
-    for p in sorted(src_img_dir.iterdir()):
-        if not (p.is_file() and p.suffix.lower() in IMG_EXTS):
-            continue
+    for p in unique_images(candidates, seen):
         if p.name.startswith("m_"):
             m_files.append(p)
         else:
             p2_all.append(p)
 
     rng.shuffle(p2_all)
+    # Stable priority within the shuffled pool. Never bypass validation deduplication.
+    p2_all.sort(key=lambda p: p.name not in required)
     # Balance across all 6 classes in base/train
     per_cls = max(1, max_p2 // len(CLASSES))
     p2_by_cls: dict[int, list[Path]] = defaultdict(list)
     for p in p2_all:
         cid = primary_class(src_lbl_dir / f"{p.stem}.txt")
-        if 0 <= cid < len(CLASSES) and len(p2_by_cls[cid]) < per_cls:
+        if 0 <= cid < len(CLASSES) and (len(p2_by_cls[cid]) < per_cls or p.name in required):
             p2_by_cls[cid].append(p)
-            if len(p2_by_cls) >= len(CLASSES) and all(len(v) >= per_cls for v in p2_by_cls.values()):
-                break
 
     p2_selected = [p for cid in sorted(p2_by_cls) for p in p2_by_cls[cid]]
     general_pool = m_files + p2_selected
     print(f"\n=== Phase 2: 6-class anti-forgetting pool (from native 6-class {detect_root.name}/) ===")
 
     stage1_general: list[Path] = []
+    originals: dict[Path, str] = {}
     clean_by_cls: dict[int, list[Path]] = defaultdict(list)
     deg_by_cls: dict[int, list[Path]] = defaultdict(list)
     generated = 0
@@ -181,6 +216,8 @@ def build_degraded_and_yamls(
         if item_rng.random() < deg_prob:
             r = item_rng.random()
             lvl = 1 if r < 0.55 else (2 if r < 0.90 else 3)
+            if src.name in required:
+                lvl = min(lvl, 2)  # Stage 2 excludes heavy degradation.
             dst_i = deg_img_dir / f"{src.stem}_ovd{lvl}.jpg"
             dst_l = deg_lbl_dir / f"{src.stem}_ovd{lvl}.txt"
             if not dst_i.exists():
@@ -197,30 +234,30 @@ def build_degraded_and_yamls(
         else:
             stage1_general.append(src)
             clean_by_cls[cid].append(src)
+        originals[stage1_general[-1]] = src.name
 
-    clean_val = (
-        sorted(p for p in clean_val_img_dir.iterdir() if p.is_file() and p.suffix.lower() in IMG_EXTS)
-        if clean_val_img_dir.exists()
-        else []
-    )
-
-    # Stage 2 balanced replay (120 clean + 80 degraded per surviving class)
+    # Keep reviewed images even when they exceed the 200-image replay target.
     stage2_replay: list[Path] = []
     for cid in range(len(CLASSES)):
-        c_pool = clean_by_cls[cid]
-        d_pool = deg_by_cls[cid]
-        if c_pool:
-            kc = min(120, len(c_pool))
-            idxs = rng.choice(len(c_pool), size=kc, replace=False)
-            stage2_replay.extend(c_pool[i] for i in idxs)
-        if d_pool:
-            kd = min(80, len(d_pool))
-            idxs = rng.choice(len(d_pool), size=kd, replace=False)
-            stage2_replay.extend(d_pool[i] for i in idxs)
+        pools = (clean_by_cls[cid], deg_by_cls[cid])
+        pinned = [p for pool in pools for p in pool if originals[p] in required]
+        stage2_replay.extend(pinned)
+        remaining = max(0, 200 - len(pinned))
+        for pool, target in zip(pools, (120, 80)):
+            optional = [p for p in pool if originals[p] not in required]
+            count = min(remaining, len(optional), max(0, target - (len(pool) - len(optional))))
+            if count:
+                idxs = rng.choice(len(optional), size=count, replace=False)
+                stage2_replay.extend(optional[i] for i in idxs)
+                remaining -= count
 
     stage1_list = stage1_general + train_real * 2
     stage2_list = stage2_replay + train_real * 2
-    val_mixed = val_real * 2 + clean_val if val_real else clean_val
+    for stage, paths in enumerate((stage1_list, stage2_list), 1):
+        missing = required - {originals.get(p, p.name) for p in paths}
+        if missing:
+            raise ValueError(f"Stage {stage}: missing required train images: {sorted(missing)}")
+        print(f"Stage {stage}: {len(required)} reviewed train images included")
 
     s1_txt = out_root / "stage1_train.txt"
     s2_txt = out_root / "stage2_train.txt"
@@ -244,7 +281,7 @@ def build_degraded_and_yamls(
     print(f"New degraded images generated: {generated}")
     print(f"Stage 1 list: {len(stage1_list)} ({len(stage1_general)} general + {len(train_real)*2} real x2)")
     print(f"Stage 2 list: {len(stage2_list)} ({len(stage2_replay)} clean+deg replay + {len(train_real)*2} real x2)")
-    print(f"Val mixed:    {len(val_mixed)} ({len(val_real)*2} real x2 + {len(clean_val)} original val)")
+    print(f"Val mixed:    {len(val_mixed)} unique images from {len(val_real)} real + {len(clean_val)} original val")
 
 
 def main() -> None:
@@ -259,8 +296,15 @@ def main() -> None:
     from al_review import read_names
     if read_names(a.base / "data.yaml") != CLASSES or (a.labeled / "classes.txt").read_text("utf-8-sig").splitlines() != CLASSES:
         raise SystemExit("Class order must match shared/detect_classes.json in both base and labeled")
+    required = frozenset()
+    dataset = ROOT / "data" / "dataset"
+    if a.base.resolve() == dataset / "base" and a.labeled.resolve() == dataset / "labeled":
+        manifest = Path(__file__).with_name("reviewed_train.json")
+        required = frozenset(json.loads(manifest.read_text("utf-8")))
+        if len(required) != 224:
+            raise ValueError("Expected 224 unique reviewed train images")
     train_real, val_real = split_real_dataset([a.labeled], a.out)
-    build_degraded_and_yamls(a.base, a.out, train_real, val_real, a.max_p2, seed=a.seed)
+    build_degraded_and_yamls(a.base, a.out, train_real, val_real, a.max_p2, seed=a.seed, required=required)
 
 
 if __name__ == "__main__":

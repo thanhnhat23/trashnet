@@ -12,6 +12,7 @@ if not exist "%PY%" (
 )
 
 set "PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True"
+set "MPLBACKEND=Agg"
 
 echo ============================================================
 echo   TrashNet 6-Class Training Pipeline (OV2640 Anti-Overfit)
@@ -42,6 +43,7 @@ copy /y "ml\runs\ov2640_stage2\weights\best.pt" "server\models\trashnet-det.pt" 
 echo.
 echo ============================================================
 echo   DONE! New model deployed to server\models\trashnet-det.pt
+echo   Final plots and metrics: yolo_detect_new\results
 echo   Reports: data\review\eval_real\eval_detect7.md
 echo            data\review\eval_base\eval_detect7.md
 echo   Restart run_server.bat to load the updated model.
