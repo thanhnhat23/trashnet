@@ -10,10 +10,7 @@ router = APIRouter(prefix="/actuator", tags=["actuator"])
 
 @router.get("/status")
 async def status(request: Request):
-    try:
-        return {"online": True, **await tn(request).act.status()}
-    except DeviceError as exc:
-        return {"online": False, "error": str(exc)}
+    return await tn(request).orch._status(max_age=0) or {"online": False, "error": "actuator status unavailable"}
 
 
 @router.get("/calib")

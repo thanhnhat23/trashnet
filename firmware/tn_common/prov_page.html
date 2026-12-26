@@ -34,6 +34,7 @@ button:disabled{opacity:.5;cursor:default}
 </style></head><body>
 <div class="card">
 <div class="hd"><div class="ic"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.55a11 11 0 0 1 14.08 0"/><path d="M1.42 9a16 16 0 0 1 21.16 0"/><path d="M8.53 16.11a6 6 0 0 1 6.95 0"/><circle cx="12" cy="20" r="1" fill="currentColor"/></svg></div><h1>TrashNet Wi-Fi</h1></div>
+<p id="pair" hidden><label><input type="checkbox" id="sync" checked style="width:auto;height:auto"> Đồng bộ Wi-Fi sang ESP32-CAM</label><br><small>Bật camera cùng cặp trước khi kết nối. Chỉ tên mạng và mật khẩu được gửi sang camera.</small></p>
 <button class="sc" id="primary" type="button" hidden></button>
 <div class="bar"><span>Mạng 2.4 GHz</span><button class="sc" id="rs" type="button">Quét lại</button></div>
 <div id="list"><button disabled>Đang quét…</button></div>
@@ -59,9 +60,10 @@ async function connect(settings){
 const m=$('msg'),go=$('go'),primary=$('primary');
 go.disabled=primary.disabled=true;
 m.className='';m.textContent=settings.primary?'Đang chuẩn bị kết nối…':'Đang lưu…';
-try{const r=await fetch('/wifi',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(settings)});
+try{settings.sync=$('sync').checked;
+const r=await fetch('/wifi',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(settings)});
 if(!r.ok)throw new Error();
-m.className='ok';m.textContent='ESP đang khởi động lại để kết nối Wi-Fi…'}
+m.className='ok';m.textContent=(await r.json()).sync?'Actuator sẽ khởi động lại và gửi Wi-Fi sang camera. Xem kết quả ở trang Thiết bị.':'ESP đang khởi động lại để kết nối Wi-Fi…'}
 catch(e){m.className='err';m.textContent='Không gửi được cấu hình, thử lại';go.disabled=primary.disabled=false}
 }
 $('go').onclick=()=>{const ssid=$('ss').value.trim();
@@ -78,5 +80,6 @@ button.textContent='Kết nối Wi-Fi chính ('+ssid+')';
 button.hidden=false}
 catch(e){/* Manual setup remains available. */}
 }
+fetch('/status').then(r=>r.json()).then(s=>{$('pair').hidden=s.role!=='actuator'}).catch(()=>{});
 loadPrimary().finally(scan);
 </script></body></html>

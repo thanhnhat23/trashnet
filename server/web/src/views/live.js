@@ -1,3 +1,4 @@
+import { english, locale, tr } from '../i18n.js';
 import { api } from '../api/client.js';
 import { h, toast } from '../components/dom.js';
 import { BinDot, ResultCard, STEP_TEXT, StatusDot, Switch } from '../components/widgets.js';
@@ -12,26 +13,26 @@ function sensorReadings(a, connected) {
     const valid = live && Number.isFinite(value);
     return h('div', {},
       h('span', { class: 'small muted' }, label),
-      h('strong', { class: 'mono' }, valid ? value.toLocaleString('vi-VN', { maximumFractionDigits: 1 }) + ' ' + unit : '—'),
-      h('span', { class: 'small' }, offline ? StatusDot('bad', 'Mất kết nối')
-        : !a ? StatusDot('', 'Đang chờ') : StatusDot(kind, status)));
+      h('strong', { class: 'mono' }, valid ? value.toLocaleString(locale, { maximumFractionDigits: 1 }) + ' ' + unit : '—'),
+      h('span', { class: 'small' }, offline ? StatusDot('bad', connected ? tr('Actuator chưa phản hồi', 'Actuator unresponsive') : tr('Mất kết nối server', 'Server disconnected'))
+        : !a ? StatusDot('', tr('Đang chờ', 'Waiting')) : StatusDot(kind, status)));
   };
   const distance = (label, cm, flag, yes, no, active) =>
     reading(label, cm, 'cm', flag ? active : cm == null || flag == null ? 'warn' : 'ok',
-      flag ? yes : cm == null ? 'Không có hồi âm' : flag == null ? 'Chưa rõ' : no);
+      flag ? yes : cm == null ? tr('Không có hồi âm', 'No response') : flag == null ? tr('Chưa rõ', 'Unknown') : no);
   const weight = a?.scale_ok ? a.weight_g : null;
   return [
-    a?.lid_open ? reading(`CB1 · Ngăn ${bin}`, null, 'cm', 'warn', 'Nắp mở · tạm ngừng đo')
-      : distance(`CB1 · Ngăn ${bin}`, a?.dist_full_cm, full, 'Đầy', 'Chưa đầy', 'bad'),
-    distance('CB2 · Nắp', a?.dist_lid_cm, a?.lid_detected, 'Có tay', 'Không có tay', 'ok'),
-    reading(a?.scale_bin ? `Cân · Ngăn ${a.scale_bin}` : 'Cân', weight, 'g',
+    a?.lid_open ? reading((english ? `CB1 · Bin ${bin}` : `CB1 · Ngăn ${bin}`), null, 'cm', 'warn', tr('Nắp mở · tạm ngừng đo', 'Lid open · paused'))
+      : distance((english ? `CB1 · Bin ${bin}` : `CB1 · Ngăn ${bin}`), a?.dist_full_cm, full, tr('Đầy', 'Full'), tr('Chưa đầy', 'Space available'), 'bad'),
+    distance(tr('CB2 · Nắp', 'CB2 · Lid'), a?.dist_lid_cm, a?.lid_detected, tr('Có tay', 'Hand detected'), tr('Không có tay', 'No hand'), 'ok'),
+    reading(a?.scale_bin ? (english ? `Scale · Bin ${a.scale_bin}` : `Cân · Ngăn ${a.scale_bin}`) : tr('Cân', 'Scale'), weight, 'g',
       weight == null ? 'bad' : a.scale_cal && a.scale_stable ? 'ok' : 'warn',
-      weight == null ? 'Mất tín hiệu' : !a.scale_cal ? 'Chưa hiệu chuẩn' : a.scale_stable ? 'Ổn định' : 'Dao động'),
+      weight == null ? tr('Mất tín hiệu', 'Signal lost') : !a.scale_cal ? tr('Chưa hiệu chuẩn', 'Uncalibrated') : a.scale_stable ? tr('Ổn định', 'Stable') : tr('Dao động', 'Settling')),
   ];
 }
 
 export function mount(root) {
-  const sensors = h('section', { class: 'panel sensors', 'aria-label': 'Cảm biến và cân' });
+  const sensors = h('section', { class: 'panel sensors', 'aria-label': tr('Cảm biến và cân', 'Sensors and scale') });
   const img = h('img', { alt: 'camera' });
   const overlay = h('div', { 'aria-hidden': 'true' });
   const stage = h('div', { class: 'stage' }, img, overlay);
@@ -40,8 +41,8 @@ export function mount(root) {
   const alerts = h('div', { role: 'alert', 'aria-live': 'assertive' });
   const modelBox = h('div', {});
   const switches = h('div', {});
-  const capture = h('button', { class: 'primary btn-block' }, 'Chụp & phân loại');
-  const ref = h('button', {}, 'Chụp khay trống');
+  const capture = h('button', { class: 'primary btn-block' }, tr('Chụp & phân loại', 'Capture & sort'));
+  const ref = h('button', {}, tr('Chụp khay trống', 'Capture empty tray'));
   let overlayTimer;
   let flashOn = false;
   let tab = 'auto';
@@ -59,9 +60,10 @@ export function mount(root) {
 
   guard(capture, async () => {
     const r = await api.post('/sort/capture', {});
-    if (r.error === 'no_reference') toast('Hãy bấm "Chụp khay trống" khi khay chưa có rác.');
-    else if (r.error === 'model_loading') toast('Mô hình AI đang nạp, chờ vài giây.');
-    else if (r.error) toast(r.error === 'bin_full' ? 'Ngăn đầy: hãy đổ rác trước' : r.error);
+    if (r.reason === 'tray_obstructed') toast(tr('Không xác nhận được vật trên khay. Đã hủy lệnh quay.', 'Item not confirmed. Rotation cancelled.'));
+    if (r.error === 'no_reference') toast(tr('Hãy bấm "Chụp khay trống" khi khay chưa có rác.', 'Select Capture empty tray with nothing on the tray.'));
+    else if (r.error === 'model_loading') toast(tr('Mô hình AI đang nạp, chờ vài giây.', 'AI model loading. Please wait.'));
+    else if (r.error) toast(r.error === 'bin_full' ? tr('Ngăn đầy: hãy đổ rác trước', 'Bin full. Empty it first.') : r.error);
     store.set({ result: r });
   });
   guard(ref, async () => {
@@ -69,22 +71,22 @@ export function mount(root) {
     if (r.error === 'tray_not_empty') {
       const items = [...new Set(r.detections.map((d) => d.item))].join(', ');
       const confirmed = window.confirm(
-        `Mô hình phát hiện ${items}. Hãy kiểm tra khay. Nếu khay đang trống, bấm OK để chụp lại và lưu mẫu nền.`,
+        (english ? `Detected ${items}. Check the tray. If it is empty, select OK to retake and save the reference.` : `Mô hình phát hiện ${items}. Hãy kiểm tra khay. Nếu khay đang trống, bấm OK để chụp lại và lưu mẫu nền.`),
       );
       if (!confirmed) return;
       r = await api.post('/camera/empty', { confirmed_empty: true });
     }
-    if (r.ok) toast('Đã lưu ảnh khay trống (dùng làm mẫu nền để huấn luyện)');
+    if (r.ok) toast(tr('Đã lưu ảnh khay trống (dùng làm mẫu nền để huấn luyện)', 'Empty tray saved as a background sample.'));
     else toast(r.error);
   });
 
   async function reconnect(btn) {
-    btn.disabled = true; btn.textContent = 'Đang tìm…';
+    btn.disabled = true; btn.textContent = tr('Đang tìm…', 'Searching…');
     try {
       const r = await api.post('/devices/rescan');
       store.set({ devices: Object.fromEntries(r.devices.map((x) => [x.role, x])) });
-      toast(r.devices.every((x) => x.online) ? 'Đã kết nối lại' : 'Chưa thấy thiết bị: kiểm tra nguồn và Wi-Fi');
-    } catch (e) { toast(e.message); } finally { btn.disabled = false; btn.textContent = 'Kết nối lại'; }
+      toast(r.devices.every((x) => x.online) ? tr('Đã kết nối lại', 'Reconnected') : tr('Chưa thấy thiết bị: kiểm tra nguồn và Wi-Fi', 'No devices found. Check power and Wi-Fi.'));
+    } catch (e) { toast(e.message); } finally { btn.disabled = false; btn.textContent = tr('Kết nối lại', 'Reconnect'); }
   }
 
   function drawBoxes(r) {
@@ -119,17 +121,17 @@ export function mount(root) {
       if (changed('boxes', s.result?.ts)) drawBoxes(s.result);
     }
     const step = STEP_TEXT[s.sort.step] || s.sort.step;
-    const STATE_TEXT = { capture: 'chụp ảnh', detect: 'nhận diện', classify: 'nhận diện', presence: 'tìm vật', dispatch: 'gửi lệnh', wait: step || 'chờ mâm', cooldown: 'chờ rác rơi' };
+    const STATE_TEXT = { capture: tr('chụp ảnh', 'capturing'), detect: tr('nhận diện', 'classifying'), classify: tr('nhận diện', 'classifying'), presence: tr('tìm vật', 'locating item'), verify: tr('kiểm tra lại khay', 'rechecking tray'), dispatch: tr('gửi lệnh', 'sending command'), wait: step || tr('chờ mâm', 'waiting for tray'), cooldown: tr('chờ lượt tiếp theo', 'waiting for next cycle') };
     if (changed('state', [s.sort.state, step])) {
       stateLine.replaceChildren(StatusDot(s.sort.state === 'idle' ? 'ok' : 'warn',
-        s.sort.state === 'idle' ? 'Sẵn sàng' : `Đang ${STATE_TEXT[s.sort.state] || s.sort.state}…`));
+        s.sort.state === 'idle' ? tr('Sẵn sàng', 'Ready') : (english ? `${STATE_TEXT[s.sort.state] || s.sort.state}…` : `Đang ${STATE_TEXT[s.sort.state] || s.sort.state}…`)));
     }
 
     const m = s.model;
     const mState = m?.state || 'ready';
     if (changed('model', [mState, m?.error])) modelBox.replaceChildren(...(mState === 'loading'
-      ? [h('div', { class: 'alert' }, h('i', { class: 'spin' }), ' Đang nạp mô hình AI… các chức năng khác vẫn dùng được.')]
-      : mState === 'error' ? [h('div', { class: 'alert' }, StatusDot('bad', `Không nạp được mô hình: ${m.error || 'không rõ lỗi'}`))] : []));
+      ? [h('div', { class: 'alert' }, h('i', { class: 'spin' }), tr(' Đang nạp mô hình AI… các chức năng khác vẫn dùng được.', ' Loading AI model… Other controls are available.'))]
+      : mState === 'error' ? [h('div', { class: 'alert' }, StatusDot('bad', (english ? `Model load failed: ${m.error || 'unknown error'}` : `Không nạp được mô hình: ${m.error || 'không rõ lỗi'}`)))] : []));
     capture.disabled = s.sort.state !== 'idle' || mState !== 'ready';
 
     const down = ['cam', 'actuator'].filter((r) => !s.devices[r]?.online).map((r) => (r === 'cam' ? 'ESP32-CAM' : 'Actuator'));
@@ -143,24 +145,24 @@ export function mount(root) {
     if (!changed('alerts', [down, full, !!a?.tray_lost])) { /* unchanged */ } else {
     const items = [];
     if (down.length) {
-      const b = h('button', { class: 'primary' }, 'Kết nối lại');
+      const b = h('button', { class: 'primary' }, tr('Kết nối lại', 'Reconnect'));
       b.addEventListener('click', () => reconnect(b));
-      items.push(h('div', { class: 'alert' }, h('span', { class: 'grow' }, StatusDot('bad', `${down.join(', ')} chưa kết nối`)), b));
+      items.push(h('div', { class: 'alert' }, h('span', { class: 'grow' }, StatusDot('bad', (english ? `${down.join(', ')} offline` : `${down.join(', ')} chưa kết nối`))), b));
     }
     if (full.length) {
-      const nameOf = (n) => `${n} - ${store.get().labels.find((b) => b.bin === n)?.name_vi || ''}`.trim();
+      const nameOf = (n) => `${n} - ${store.get().labels.find((b) => b.bin === n)?.displayName || ''}`.trim();
       items.push(h('div', { class: 'alert' }, h('span', { class: 'grow' }, StatusDot('bad',
-        `Ngăn đầy: ${full.map(nameOf).join('; ')}. Rác thuộc ngăn này được giữ lại trên khay cho đến khi bạn đổ rác; các ngăn khác vẫn chạy bình thường.`))));
+        (english ? `Full bins — ${full.map(nameOf).join(', ')}. Items for these bins stay on the tray until emptied. Other bins remain available.` : `Ngăn đầy: ${full.map(nameOf).join('; ')}. Rác thuộc ngăn này được giữ lại trên khay cho đến khi bạn đổ rác; các ngăn khác vẫn chạy bình thường.`)))));
     }
-    if (a?.tray_lost) items.push(h('div', { class: 'alert' }, h('span', { class: 'grow' }, StatusDot('warn', 'Mất vị trí mâm: chỉnh về ngăn 1 rồi bấm "Đặt làm Home" ở tab Thiết bị.'))));
+    if (a?.tray_lost) items.push(h('div', { class: 'alert' }, h('span', { class: 'grow' }, StatusDot('warn', tr('Mất vị trí mâm: chỉnh về ngăn 1 rồi bấm "Đặt làm Home" ở tab Thiết bị.', 'Position lost. Align with bin 1 and select Set home under Devices.')))));
     alerts.replaceChildren(...items);
     }
 
     if (changed('switches', [s.sort.auto, flashOn])) switches.replaceChildren(
-      Switch('Tự động phân loại', s.sort.auto, run(async () => { await api.post('/sort/auto', { enabled: !store.get().sort.auto }); })),
-      Switch('Đèn flash', flashOn, run(async () => { flashOn = !flashOn; await api.post('/camera/flash', { on: flashOn }); render(); })));
+      Switch(tr('Tự động phân loại', 'Automatic sorting'), s.sort.auto, run(async () => { await api.post('/sort/auto', { enabled: !store.get().sort.auto }); })),
+      Switch(tr('Đèn flash', 'Flash'), flashOn, run(async () => { flashOn = !flashOn; await api.post('/camera/flash', { on: flashOn }); render(); })));
 
-    if (changed('tabs', tab)) tabsBox.replaceChildren(...[['auto', 'Tự động'], ['remote', 'Điều khiển']].map(([k, label]) =>
+    if (changed('tabs', tab)) tabsBox.replaceChildren(...[['auto', tr('Tự động', 'Automatic')], ['remote', tr('Điều khiển', 'Controls')]].map(([k, label]) =>
       h('button', { class: tab === k ? 'on' : '', onClick: () => { tab = k; render(); } }, label)));
     autoPane.style.display = tab === 'auto' ? '' : 'none';
     remotePane.style.display = tab === 'remote' ? '' : 'none';
@@ -169,8 +171,8 @@ export function mount(root) {
     if (changed('remote', [running, busy, lidOpen, a?.state, a?.step, s.labels.length])) remotePane.replaceChildren(
       h('div', { class: 'remote' }, s.labels.slice().sort((x, y) => x.bin - y.bin).map((b) =>
         BinDot(b, { active: running === b.bin, onClick: async () => {
-          if (lidOpen) { toast('Đóng nắp trước khi quay mâm'); return; }
-          if (running || busy) { toast('Đang chạy, chờ xong rồi bấm tiếp'); return; }
+          if (lidOpen) { toast(tr('Đóng nắp trước khi quay mâm', 'Close the lid before rotating')); return; }
+          if (running || busy) { toast(tr('Đang chạy, chờ xong rồi bấm tiếp', 'Wait for the current action to finish')); return; }
           running = b.bin; runStart = Date.now(); render();
           try { await api.post('/actuator/control', { action: 'bin', bin: b.bin }); } catch (e) { running = 0; toast(e.message); render(); }
         } }))),
@@ -178,11 +180,11 @@ export function mount(root) {
         h('button', { class: 'act-btn', disabled: !!(running || busy), onClick: run(async () => {
           await api.post('/actuator/control', { action: lidOpen ? 'lid_close' : 'lid_open' });
           legacyLidOpen = !lidOpen; render();
-        }) }, lidOpen ? 'Đóng nắp' : 'Mở nắp'),
-        h('button', { class: 'act-btn', disabled: !!(running || busy || lidOpen), onClick: run(async () => { await api.post('/actuator/control', { action: 'dump' }); }) }, 'Hất rác')),
+        }) }, lidOpen ? tr('Đóng nắp', 'Close lid') : tr('Mở nắp', 'Open lid')),
+        h('button', { class: 'act-btn', disabled: !!(running || busy || lidOpen), onClick: run(async () => { await api.post('/actuator/control', { action: 'dump' }); }) }, tr('Hất rác', 'Tip tray'))),
       h('div', { class: 'remote-foot muted small' }, a?.state && a.state !== 'idle'
-        ? `Đang ${a.step && a.step !== 'idle' ? (STEP_TEXT[a.step] || a.step) : 'chạy'}…`
-        : lidOpen ? 'Đóng nắp để tiếp tục phân loại' : 'Chạm vào loại rác để chạy cả kịch bản'));
+        ? (english ? `${a.step && a.step !== 'idle' ? (STEP_TEXT[a.step] || a.step) : 'running'}…` : `Đang ${a.step && a.step !== 'idle' ? (STEP_TEXT[a.step] || a.step) : 'chạy'}…`)
+        : lidOpen ? tr('Đóng nắp để tiếp tục phân loại', 'Close the lid to resume sorting') : tr('Chạm vào loại rác để chạy cả kịch bản', 'Select a category to run a full cycle')));
   }
 
   autoPane.append(resultBox, stateLine, capture,
@@ -198,7 +200,7 @@ export function mount(root) {
     try {
       const st = await api.get('/camera/stats');
       const dead = st.clients === 0 || st.age_ms == null || st.age_ms > 3000;
-      fps.textContent = dead ? 'mất hình' : `${Math.round(st.fps)} fps`;
+      fps.textContent = dead ? tr('mất hình', 'video lost') : `${Math.round(st.fps)} fps`;
       fps.className = `fps ${dead ? 'bad' : st.fps < 6 ? 'warn' : ''}`;
       stale = dead ? stale + 1 : 0;
       if (stale >= 2 && store.get().devices.cam?.online) { stale = 0; connect(); }

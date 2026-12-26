@@ -12,7 +12,8 @@
 #include "esp_log.h"
 #include "esp_mac.h"
 #include "esp_netif.h"
-#include "esp_now.h"
+#include "wifi_sync.h"
+#include "sync_protocol.h"
 #include "esp_ota_ops.h"
 #include "esp_system.h"
 #include "esp_timer.h"
@@ -43,22 +44,13 @@ static const tn_cfg_t *g_cfg;
 static char g_id[13], g_ip[16] = "0.0.0.0", g_key[33], g_server[96];
 static volatile bool g_connected;
 static int g_retry;
+static esp_timer_handle_t g_reconnect;
+static TaskHandle_t g_announce_task, g_heartbeat_task;
 static httpd_handle_t g_prov;
 static bool g_prov_only;
 static bool g_dns_started;
-static bool g_espnow_ready;
-static volatile bool g_sync_pending;
-
-/* ESP-NOW Wi-Fi sync packet (235 bytes <= 250-byte ESP-NOW limit). */
-typedef struct __attribute__((packed)) {
-    char magic[8];    /* "TNWIFI1" */
-    char ssid[33];
-    char pass[65];
-    char server[96];
-    char key[33];
-} tn_espnow_wifi_t;
-static tn_espnow_wifi_t g_sync_pkt;
-static const uint8_t BCAST_MAC[6] = {0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF};
+static bool g_radio_started;
+static const char *g_camera_sync = "idle";
 
 /* ---------- NVS ---------- */
 esp_err_t tn_nvs_get_str(const char *key, char *out, size_t cap) {
@@ -123,9 +115,9 @@ int tn_read_body(httpd_req_t *req, char *buf, size_t cap) {
 int tn_status_common(char *buf, size_t n) {
     wifi_ap_record_t ap;
     int rssi = esp_wifi_sta_get_ap_info(&ap) == ESP_OK ? ap.rssi : 0;
-    return snprintf(buf, n, "\"role\":\"%s\",\"id\":\"%s\",\"fw\":\"%s\",\"ip\":\"%s\",\"rssi\":%d,\"uptime\":%lld,\"heap\":%u",
+    return snprintf(buf, n, "\"role\":\"%s\",\"id\":\"%s\",\"fw\":\"%s\",\"ip\":\"%s\",\"rssi\":%d,\"uptime\":%lld,\"heap\":%u,\"camera_sync\":\"%s\"",
                     g_cfg->role, g_id, TN_FW_VERSION, g_ip, rssi, (long long)(esp_timer_get_time() / 1000000),
-                    (unsigned)esp_get_free_heap_size());
+                    (unsigned)esp_get_free_heap_size(), g_camera_sync);
 }
 
 esp_err_t tn_ota_handler(httpd_req_t *req) {
@@ -149,78 +141,6 @@ esp_err_t tn_ota_handler(httpd_req_t *req) {
 }
 
 /* ---------- Provisioning (SoftAP + ESP-NOW sync) ---------- */
-static void espnow_apply_task(void *arg) {
-    tn_espnow_wifi_t p = g_sync_pkt;
-    p.ssid[sizeof p.ssid - 1] = 0;
-    p.pass[sizeof p.pass - 1] = 0;
-    p.server[sizeof p.server - 1] = 0;
-    p.key[sizeof p.key - 1] = 0;
-    tn_nvs_set_str("ssid", p.ssid);
-    tn_nvs_set_str("pass", p.pass);
-    if (p.server[0]) tn_nvs_set_str("server", p.server);
-    if (p.key[0]) tn_nvs_set_str("key", p.key);
-    ESP_LOGW(TAG, "ESP-NOW synced Wi-Fi '%s' from sibling board -> rebooting", p.ssid);
-    vTaskDelay(pdMS_TO_TICKS(300));
-    esp_restart();
-}
-
-static void on_espnow_recv(const esp_now_recv_info_t *info, const uint8_t *data, int len) {
-    (void)info;
-    if (g_sync_pending || len != (int)sizeof(tn_espnow_wifi_t)) return;
-    const tn_espnow_wifi_t *p = (const tn_espnow_wifi_t *)data;
-    if (memcmp(p->magic, "TNWIFI1", 8) != 0 || !p->ssid[0]) return;
-    g_sync_pending = true;
-    memcpy(&g_sync_pkt, p, sizeof g_sync_pkt);
-    xTaskCreate(espnow_apply_task, "tn_esync", 3072, NULL, 4, NULL);
-}
-
-static void espnow_sync_init(wifi_interface_t ifidx) {
-    if (!g_espnow_ready) {
-        if (esp_now_init() != ESP_OK) return;
-        esp_now_register_recv_cb(on_espnow_recv);
-        g_espnow_ready = true;
-    }
-    if (!esp_now_is_peer_exist(BCAST_MAC)) {
-        esp_now_peer_info_t peer = {0};
-        memcpy(peer.peer_addr, BCAST_MAC, 6);
-        peer.ifidx = ifidx;
-        peer.channel = 0;
-        peer.encrypt = false;
-        esp_now_add_peer(&peer);
-    } else {
-        esp_now_peer_info_t peer = {0};
-        memcpy(peer.peer_addr, BCAST_MAC, 6);
-        peer.ifidx = ifidx;
-        peer.channel = 0;
-        peer.encrypt = false;
-        esp_now_mod_peer(&peer);
-    }
-    ESP_LOGI(TAG, "ESP-NOW Wi-Fi sync listening (if=%d)", (int)ifidx);
-}
-
-static void espnow_broadcast_wifi(const char *ssid, const char *pass, const char *server, const char *key) {
-    if (!ssid || !ssid[0]) return;
-    wifi_mode_t mode = WIFI_MODE_NULL;
-    esp_wifi_get_mode(&mode);
-    wifi_interface_t ifidx = (mode == WIFI_MODE_AP || mode == WIFI_MODE_APSTA) ? WIFI_IF_AP : WIFI_IF_STA;
-    espnow_sync_init(ifidx);
-    if (!g_espnow_ready) return;
-    tn_espnow_wifi_t pkt = {0};
-    memcpy(pkt.magic, "TNWIFI1", 8);
-    strlcpy(pkt.ssid, ssid, sizeof pkt.ssid);
-    if (pass) strlcpy(pkt.pass, pass, sizeof pkt.pass);
-    if (server) strlcpy(pkt.server, server, sizeof pkt.server);
-    if (key) strlcpy(pkt.key, key, sizeof pkt.key);
-    /* Sweep channels 1..13 so the sibling board receives it whether in SoftAP (ch 1) or STA (any router channel). */
-    for (uint8_t ch = 1; ch <= 13; ch++) {
-        esp_wifi_set_channel(ch, WIFI_SECOND_CHAN_NONE);
-        esp_now_send(BCAST_MAC, (const uint8_t *)&pkt, sizeof pkt);
-        vTaskDelay(pdMS_TO_TICKS(15));
-        esp_now_send(BCAST_MAC, (const uint8_t *)&pkt, sizeof pkt);
-        vTaskDelay(pdMS_TO_TICKS(15));
-    }
-    ESP_LOGI(TAG, "ESP-NOW broadcast Wi-Fi '%s' across ch 1..13", pkt.ssid);
-}
 
 static const char *primary_wifi_ssid(char saved[static 33]) {
     if (DEFAULT_WIFI_SSID[0]) return DEFAULT_WIFI_SSID;
@@ -245,22 +165,18 @@ static esp_err_t wifi_post(httpd_req_t *req) {
     char body[448];
     if (tn_read_body(req, body, sizeof body) <= 0) return tn_send_err(req, "400 Bad Request", "body");
     cJSON *j = cJSON_Parse(body);
-    char sync_ssid[33] = {0}, sync_pass[65] = {0}, sync_srv[96] = {0}, sync_key[33] = {0};
+    bool sync = !strcmp(g_cfg->role, "actuator") && !cJSON_IsFalse(cJSON_GetObjectItem(j, "sync"));
     if (cJSON_IsTrue(cJSON_GetObjectItem(j, "primary"))) {
         cJSON_Delete(j);
         char saved[33];
         const char *pssid = primary_wifi_ssid(saved);
         if (!pssid) return tn_send_err(req, "400 Bad Request", "no_primary_wifi");
-        strlcpy(sync_ssid, pssid, sizeof sync_ssid);
         if (DEFAULT_WIFI_SSID[0]) {
-            strlcpy(sync_pass, DEFAULT_WIFI_PASS, sizeof sync_pass);
             /* With no saved SSID, startup loads the firmware's default network. */
             esp_err_t err = tn_nvs_set_str("ssid", NULL);
             if (err != ESP_OK && err != ESP_ERR_NVS_NOT_FOUND) {
                 return tn_send_err(req, "500 Internal Server Error", "wifi_save");
             }
-        } else {
-            tn_nvs_get_str("pass", sync_pass, sizeof sync_pass);
         }
     } else {
         const cJSON *ssid = cJSON_GetObjectItem(j, "ssid");
@@ -272,20 +188,24 @@ static esp_err_t wifi_post(httpd_req_t *req) {
         const char *p = cJSON_IsString(pass) ? pass->valuestring : "";
         const char *k = cJSON_IsString(key) && key->valuestring[0] ? key->valuestring : NULL;
         const char *s = cJSON_IsString(srv) && srv->valuestring[0] ? srv->valuestring : NULL;
-        tn_nvs_set_str("ssid", ssid->valuestring);
-        tn_nvs_set_str("pass", p);
+        if (strlen(ssid->valuestring) > 32 || strlen(p) > 64) {
+            cJSON_Delete(j);
+            return tn_send_err(req, "400 Bad Request", "wifi_length");
+        }
+        if (tn_nvs_set_str("ssid", ssid->valuestring) != ESP_OK || tn_nvs_set_str("pass", p) != ESP_OK) {
+            cJSON_Delete(j);
+            return tn_send_err(req, "500 Internal Server Error", "wifi_save");
+        }
         tn_nvs_set_str("key", k);
         tn_nvs_set_str("server", s);
-        strlcpy(sync_ssid, ssid->valuestring, sizeof sync_ssid);
-        strlcpy(sync_pass, p, sizeof sync_pass);
-        if (s) strlcpy(sync_srv, s, sizeof sync_srv);
-        if (k) strlcpy(sync_key, k, sizeof sync_key);
         cJSON_Delete(j);
     }
-    char out[64];
-    snprintf(out, sizeof out, "{\"ok\":true,\"id\":\"%s\"}", g_id);
+    /* Legacy '0' (acknowledged) and missing values still allow sharing. */
+    if (tn_nvs_set_str("sync_cam", sync ? "1" : "x") != ESP_OK)
+        return tn_send_err(req, "500 Internal Server Error", "sync_save");
+    char out[88];
+    snprintf(out, sizeof out, "{\"ok\":true,\"id\":\"%s\",\"sync\":%s}", g_id, sync ? "true" : "false");
     tn_send_json(req, out);
-    espnow_broadcast_wifi(sync_ssid, sync_pass, sync_srv, sync_key);
     vTaskDelay(pdMS_TO_TICKS(400));
     esp_restart();
     return ESP_OK;
@@ -302,7 +222,7 @@ __attribute__((unused)) static esp_err_t wifi_reset_post(httpd_req_t *req) {
 }
 
 static esp_err_t prov_info_get(httpd_req_t *req) {
-    char b[160], c[96];
+    char b[256], c[200];
     tn_status_common(c, sizeof c);
     snprintf(b, sizeof b, "{%s,\"provisioning\":true}", c);
     return tn_send_json(req, b);
@@ -320,8 +240,8 @@ static esp_err_t prov_page_get(httpd_req_t *req) {
 static esp_err_t prov_scan_get(httpd_req_t *req) {
     wifi_scan_config_t sc = {
         .scan_type = WIFI_SCAN_TYPE_ACTIVE,
-        .scan_time.active.min = 50,
-        .scan_time.active.max = 120,
+        .scan_time.active.min = 30,
+        .scan_time.active.max = 85,
     };
     if (esp_wifi_scan_start(&sc, true) != ESP_OK) return tn_send_json(req, "[]");
     uint16_t n = 20;
@@ -445,38 +365,70 @@ static void start_softap(bool with_sta) {
     ap.ap.channel = 1;
     ap.ap.max_connection = 4;
     ap.ap.authmode = WIFI_AUTH_OPEN;
-    esp_wifi_set_mode(WIFI_MODE_APSTA);   /* AP+STA in both cases: the STA side is needed to scan for networks */
-    esp_wifi_set_config(WIFI_IF_AP, &ap);
-    esp_wifi_start();                     /* no-op when already started (fallback case) */
+    ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_APSTA));
+    ESP_ERROR_CHECK(esp_wifi_set_config(WIFI_IF_AP, &ap));
+    if (!g_radio_started) {
+        ESP_ERROR_CHECK(esp_wifi_start());
+        g_radio_started = true;
+    }
     captive_dhcp(ap_if);                  /* DHCP Option 114 + DNS -> this board */
-    espnow_sync_init(WIFI_IF_AP);         /* listen for Wi-Fi credentials synced from sibling board */
+    if (!strcmp(g_cfg->role, "cam")) wifi_sync_listen();
     if (!g_dns_started) {
         g_dns_started = true;
         xTaskCreate(dns_task, "tn_dns", 3072, NULL, 3, NULL);
     }
     if (!with_sta) {
         start_prov_server();
+        if (g_prov) esp_ota_mark_app_valid_cancel_rollback();
     }
     ESP_LOGW(TAG, "provisioning AP: %s -> open http://192.168.4.1", ap.ap.ssid);
 }
 
 /* ---------- STA ---------- */
+static void reconnect_wifi(void *arg) {
+    if (!g_connected) {
+        esp_err_t err = esp_wifi_connect();
+        if (err != ESP_OK && !g_connected) {
+            ESP_LOGW(TAG, "Wi-Fi connect: %s", esp_err_to_name(err));
+            esp_timer_start_once(g_reconnect, 2000000);
+        }
+    }
+}
+
+static void camera_saved(void) {
+    g_camera_sync = "saved";
+    ESP_LOGI(TAG, "Camera confirmed saved Wi-Fi");
+}
+
+static void send_wifi_task(void *arg) {
+    char ssid[33] = {0}, pass[65] = {0};
+    bool saved = tn_nvs_get_str("ssid", ssid, sizeof ssid) == ESP_OK &&
+                 tn_nvs_get_str("pass", pass, sizeof pass) == ESP_OK && wifi_sync_send(ssid, pass);
+    g_camera_sync = saved ? "saved" : "unconfirmed";
+    ESP_LOGI(TAG, "Camera Wi-Fi sync: %s", g_camera_sync);
+    wifi_sync_serve(camera_saved);
+    reconnect_wifi(NULL);
+    vTaskDelete(NULL);
+}
+
 static void on_wifi(void *arg, esp_event_base_t base, int32_t id, void *data) {
-    if (base == WIFI_EVENT && id == WIFI_EVENT_STA_START) {
-        esp_wifi_connect();
-    } else if (base == WIFI_EVENT && id == WIFI_EVENT_STA_DISCONNECTED) {
+    if (base == WIFI_EVENT && id == WIFI_EVENT_STA_DISCONNECTED) {
         g_connected = false;
         strcpy(g_ip, "0.0.0.0");
-        int delay = 1000 << (g_retry < 5 ? g_retry : 5);  /* 1s .. 32s */
-        if (delay > 30000) delay = 30000;
+        int delay = 500 << (g_retry < 4 ? g_retry : 4);
+        ESP_LOGW(TAG, "Wi-Fi disconnected reason=%u retry in %d ms",
+                 (unsigned)((wifi_event_sta_disconnected_t *)data)->reason, delay);
         g_retry++;
         if (g_retry == FAIL_BEFORE_PROV) start_softap(true);  /* let the user re-provision */
-        vTaskDelay(pdMS_TO_TICKS(delay));
-        esp_wifi_connect();
+        esp_timer_stop(g_reconnect);
+        ESP_ERROR_CHECK_WITHOUT_ABORT(esp_timer_start_once(g_reconnect, delay * 1000ULL));
     } else if (base == IP_EVENT && id == IP_EVENT_STA_GOT_IP) {
         ip_event_got_ip_t *e = data;
         snprintf(g_ip, sizeof g_ip, IPSTR, IP2STR(&e->ip_info.ip));
         g_connected = true;
+        esp_timer_stop(g_reconnect);
+        if (g_announce_task) xTaskNotifyGive(g_announce_task);
+        if (g_heartbeat_task) xTaskNotifyGive(g_heartbeat_task);
         g_retry = 0;
         ESP_LOGI(TAG, "ip %s", g_ip);
     }
@@ -510,24 +462,25 @@ static void announce_task(void *arg) {
             int n = snprintf(msg, sizeof msg, "TRASHNET:%s:http://%s", g_cfg->role_upper, g_ip);
             sendto(sock, msg, n, 0, (struct sockaddr *)&to, sizeof to);
         }
-        vTaskDelay(pdMS_TO_TICKS(30000));
+        ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(10000));
     }
 }
 
 static void heartbeat_task(void *arg) {
-    static char body[320], url[128], base[100], extra[200];
-    for (;;) {
-        vTaskDelay(pdMS_TO_TICKS(15000));
+    static char body[416], url[128], base[100], extra[200];
+    for (;; ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(15000))) {
         if (!g_connected || !find_server(base, sizeof base)) continue;
         int n = 0;
-        char c[160];
+        char c[200];
         tn_status_common(c, sizeof c);
         extra[0] = 0;
         if (g_cfg->status_extra) g_cfg->status_extra(extra, sizeof extra);
         n = snprintf(body, sizeof body, "{%s%s}", c, extra);
+        if (n < 0 || n >= (int)sizeof body) continue;
         snprintf(url, sizeof url, "%s/api/v1/devices/heartbeat", base);
         esp_http_client_config_t hc = {.url = url, .method = HTTP_METHOD_POST, .timeout_ms = 3000};
         esp_http_client_handle_t cl = esp_http_client_init(&hc);
+        if (!cl) continue;
         esp_http_client_set_header(cl, "Content-Type", "application/json");
         esp_http_client_set_post_field(cl, body, n);
         esp_http_client_perform(cl);
@@ -541,8 +494,10 @@ static void reset_button_task(void *arg) {
     gpio_config(&io);
     for (;;) {
         held = gpio_get_level(pin) == 0 ? held + 1 : 0;
-        if (held >= 50) {  /* 5 s */
-            tn_nvs_set_str("ssid", NULL);
+        if (held >= 50) {  /* Wait for BOOT release before resetting GPIO0. */
+            ESP_LOGI(TAG, "Release BOOT to open Wi-Fi setup once");
+            while (gpio_get_level(pin) == 0) vTaskDelay(pdMS_TO_TICKS(100));
+            if (tn_nvs_set_str("setup_once", "1") != ESP_OK) continue;
             esp_restart();
         }
         vTaskDelay(pdMS_TO_TICKS(100));
@@ -563,9 +518,23 @@ void tn_common_start(const tn_cfg_t *cfg) {
     esp_event_loop_create_default();
     esp_netif_create_default_wifi_sta();
     wifi_init_config_t wc = WIFI_INIT_CONFIG_DEFAULT();
-    esp_wifi_init(&wc);
+    ESP_ERROR_CHECK(esp_wifi_init(&wc));
     esp_wifi_set_ps(WIFI_PS_NONE);  /* lower latency, steadier MJPEG */
 
+    const bool camera = !strcmp(cfg->role, "cam");
+    char setup[2] = {0};
+    if (!camera && tn_nvs_get_str("setup_once", setup, sizeof setup) == ESP_OK && setup[0] == '1') {
+        tn_nvs_set_str("setup_once", NULL);
+        g_prov_only = true;
+        start_softap(false);
+        return;
+    }
+    if (camera) {
+        ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_STA));
+        ESP_ERROR_CHECK(esp_wifi_start());
+        g_radio_started = true;
+        wifi_sync_request();
+    }
     char ssid[33] = {0}, pass[65] = {0};
     if (tn_nvs_get_str("ssid", ssid, sizeof ssid) != ESP_OK || !ssid[0]) {
         if (DEFAULT_WIFI_SSID[0] != '\0') {
@@ -582,15 +551,31 @@ void tn_common_start(const tn_cfg_t *cfg) {
         }
     }
     tn_nvs_get_str("pass", pass, sizeof pass);
+    char preference[2] = {0};
+    tn_nvs_get_str("sync_cam", preference, sizeof preference);
+    const bool share = sync_enabled(camera, preference[0]);
+    const esp_timer_create_args_t retry = {.callback = reconnect_wifi, .name = "wifi_retry"};
+    ESP_ERROR_CHECK(esp_timer_create(&retry, &g_reconnect));
     esp_event_handler_register(WIFI_EVENT, ESP_EVENT_ANY_ID, on_wifi, NULL);
     esp_event_handler_register(IP_EVENT, IP_EVENT_STA_GOT_IP, on_wifi, NULL);
     wifi_config_t sta = {0};
-    strlcpy((char *)sta.sta.ssid, ssid, sizeof sta.sta.ssid);
-    strlcpy((char *)sta.sta.password, pass, sizeof sta.sta.password);
-    esp_wifi_set_mode(WIFI_MODE_STA);
-    esp_wifi_set_config(WIFI_IF_STA, &sta);
-    esp_wifi_start();
-    espnow_sync_init(WIFI_IF_STA);        /* listen for Wi-Fi updates even while connected to an old router */
+    sta.sta.scan_method = WIFI_FAST_SCAN;
+    memcpy(sta.sta.ssid, ssid, sizeof sta.sta.ssid);
+    memcpy(sta.sta.password, pass, sizeof sta.sta.password);
+    if (!camera) ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_STA));
+    ESP_ERROR_CHECK(esp_wifi_set_config(WIFI_IF_STA, &sta));
+    if (!g_radio_started) {
+        ESP_ERROR_CHECK(esp_wifi_start());
+        g_radio_started = true;
+    }
+    if (camera) wifi_sync_listen();
+    /* A camera powered first may already have finished requesting credentials.
+       Offer them on every actuator boot, even after an earlier acknowledgement. */
+    bool sending = share && xTaskCreate(send_wifi_task, "tn_send", 5120, NULL, 3, NULL) == pdPASS;
+    if (!sending) {
+        if (share) wifi_sync_serve(camera_saved);
+        reconnect_wifi(NULL);
+    }
 
     char host[32];
     snprintf(host, sizeof host, "trashnet-%s", g_cfg->role);
@@ -600,7 +585,7 @@ void tn_common_start(const tn_cfg_t *cfg) {
     mdns_txt_item_t txt[] = {{"role", g_cfg->role}, {"id", g_id}, {"fw", TN_FW_VERSION}, {"api", "1"}};
     mdns_service_add(host, "_trashnet", "_tcp", 80, txt, 4);
 
-    xTaskCreate(announce_task, "tn_udp", 3072, NULL, 3, NULL);
-    xTaskCreate(heartbeat_task, "tn_hb", 5120, NULL, 3, NULL);
+    xTaskCreate(announce_task, "tn_udp", 3072, NULL, 3, &g_announce_task);
+    xTaskCreate(heartbeat_task, "tn_hb", 5120, NULL, 3, &g_heartbeat_task);
     if (g_cfg->reset_gpio >= 0) xTaskCreate(reset_button_task, "tn_btn", 2048, NULL, 2, NULL);
 }

@@ -1,0 +1,141 @@
+{
+  "model_sha256": "e4d8321d401e546d721f9c0f474c5e727946e1ca169839adef83f46e57566d36",
+  "classes": [
+    "Battery",
+    "Electronic",
+    "Mask",
+    "Metal",
+    "Paper",
+    "Plastic"
+  ],
+  "stage1_train": {
+    "entries": 4860,
+    "unique_paths": 4530,
+    "unique_images": 4530,
+    "sources": {
+      "base": 2925,
+      "degraded6": 1275,
+      "train_real": 330
+    },
+    "boxes": {
+      "Battery": 827,
+      "Electronic": 921,
+      "Mask": 759,
+      "Metal": 832,
+      "Paper": 780,
+      "Plastic": 803
+    },
+    "images_by_class": {
+      "Battery": 738,
+      "Electronic": 754,
+      "Mask": 732,
+      "Metal": 770,
+      "Paper": 776,
+      "Plastic": 760
+    }
+  },
+  "stage2_train": {
+    "entries": 1883,
+    "unique_paths": 1553,
+    "unique_images": 1553,
+    "sources": {
+      "base": 746,
+      "degraded6": 477,
+      "train_real": 330
+    },
+    "boxes": {
+      "Battery": 277,
+      "Electronic": 404,
+      "Mask": 242,
+      "Metal": 293,
+      "Paper": 276,
+      "Plastic": 275
+    },
+    "images_by_class": {
+      "Battery": 238,
+      "Electronic": 277,
+      "Mask": 232,
+      "Metal": 270,
+      "Paper": 276,
+      "Plastic": 260
+    }
+  },
+  "val_real": {
+    "entries": 98,
+    "unique_paths": 98,
+    "unique_images": 98,
+    "sources": {
+      "val_real": 98
+    },
+    "boxes": {
+      "Battery": 12,
+      "Electronic": 16,
+      "Mask": 8,
+      "Metal": 20,
+      "Paper": 22,
+      "Plastic": 20
+    },
+    "metrics": {
+      "precision": 0.9419674398854821,
+      "recall": 0.8726139718181782,
+      "map50": 0.9554627959608363,
+      "map50_95": 0.7551548588027094
+    },
+    "evaluated_boxes": [
+      12,
+      16,
+      8,
+      20,
+      22,
+      20
+    ],
+    "images_by_class": {
+      "Battery": 12,
+      "Electronic": 16,
+      "Mask": 8,
+      "Metal": 20,
+      "Paper": 22,
+      "Plastic": 20
+    }
+  },
+  "val_mixed": {
+    "entries": 998,
+    "unique_paths": 998,
+    "unique_images": 998,
+    "sources": {
+      "base": 900,
+      "val_real": 98
+    },
+    "boxes": {
+      "Battery": 176,
+      "Electronic": 183,
+      "Mask": 160,
+      "Metal": 190,
+      "Paper": 175,
+      "Plastic": 180
+    },
+    "metrics": {
+      "precision": 0.947893425239208,
+      "recall": 0.9447532136092605,
+      "map50": 0.9654396824894537,
+      "map50_95": 0.8274627007032642
+    },
+    "evaluated_boxes": [
+      176,
+      183,
+      160,
+      190,
+      175,
+      180
+    ],
+    "images_by_class": {
+      "Battery": 163,
+      "Electronic": 166,
+      "Mask": 158,
+      "Metal": 170,
+      "Paper": 172,
+      "Plastic": 170
+    }
+  },
+  "train_val_overlap": 0
+}

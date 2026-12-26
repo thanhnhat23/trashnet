@@ -1,5 +1,6 @@
 """Browser smoke test: loads every view, runs one sort cycle against fake devices."""
 import os
+from pathlib import Path
 
 import pytest
 
@@ -11,10 +12,44 @@ from fake_devices import BLUE  # noqa: E402
 SHOTS = os.environ.get("TN_SHOTS", "")
 
 
+@pytest.mark.parametrize("role", ["cam", "actuator"])
+def test_wifi_setup_page(role):
+    html = (Path(__file__).resolve().parents[2] / "firmware/tn_common/prov_page.html").read_text("utf-8")
+    sent = []
+
+    def device(route):
+        path = route.request.url.split("/")[-1]
+        if not path:
+            return route.fulfill(content_type="text/html", body=html)
+        if path == "status":
+            return route.fulfill(json={"role": role})
+        if path == "scan":
+            return route.fulfill(json=[{"ssid": "Lab", "rssi": -58, "lock": True}])
+        if path == "wifi" and route.request.method == "POST":
+            sent.append(route.request.post_data_json)
+            return route.fulfill(json={"ok": True, "sync": role == "actuator" and sent[-1]["sync"]})
+        return route.fulfill(content_type="application/json", body="null")
+
+    with sync_playwright() as p:
+        browser = p.chromium.launch(channel=os.environ.get("TN_BROWSER_CHANNEL"))
+        page = browser.new_page()
+        page.route("**/*", device)
+        page.goto("http://localhost/")
+        page.get_by_text("Lab").click()
+        assert page.locator("#pair").is_visible() == (role == "actuator")
+        page.fill("#pw", "test-only")
+        page.click("#go")
+        page.wait_for_selector("#msg.ok")
+        assert sent[0]["ssid"] == "Lab"
+        if role == "actuator":
+            assert sent[0]["sync"] and "camera" in page.inner_text("#msg")
+        browser.close()
+
+
 def test_ui_flow(env):
     errors = []
     with sync_playwright() as p:
-        browser = p.chromium.launch()
+        browser = p.chromium.launch(channel=os.environ.get("TN_BROWSER_CHANNEL"))
         page = browser.new_page(viewport={"width": 1100, "height": 760})
         page.on("pageerror", lambda e: errors.append(str(e)))
         page.on("console", lambda m: errors.append(m.text) if m.type == "error" else None)
@@ -31,8 +66,13 @@ def test_ui_flow(env):
         page.get_by_text("Chụp khay trống").click()
         page.wait_for_selector(".toast")
         env.devices.state.object, env.devices.state.color = True, BLUE
+        env.devices.state.job_seconds = 3
         page.get_by_text("Chụp & phân loại").click()
-        page.wait_for_selector(".result >> text=Ngăn 1", timeout=15000)
+        page.wait_for_selector(".disp.run", timeout=15000)
+        page.reload(wait_until="domcontentloaded")
+        page.wait_for_selector(".disp.ok", timeout=15000)
+        assert "ngăn 1" in page.locator(".disp.ok").inner_text()
+        assert len(env.devices.state.actions) == 1
         if SHOTS:
             page.screenshot(path=f"{SHOTS}/live.png")
         page.locator(".tabs >> text=Điều khiển").click()
@@ -47,6 +87,20 @@ def test_ui_flow(env):
             if SHOTS:
                 page.screenshot(path=f"{SHOTS}/{name}.png")
         assert page.locator("#status .dot.ok").count() >= 2
+        page.click("#languageToggle")
+        page.wait_for_selector("html[lang=en] #nav")
+        assert page.url.endswith("#/settings")
+        page.set_viewport_size({"width": 320, "height": 760})
+        for view, label in (("settings", "Detection threshold"), ("stats", "Average confidence"),
+                            ("history", "Sorting history"), ("devices", "Reconnect"),
+                            ("live", "Capture & sort")):
+            page.click(f'#nav a[href="#/{view}"]')
+            page.locator("#view").get_by_text(label).first.wait_for(timeout=5000)
+            assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), view
+        page.reload(wait_until="domcontentloaded")
+        page.wait_for_selector("html[lang=en] .sensors")
+        page.click("#languageToggle")
+        page.get_by_text("Chụp & phân loại").wait_for()
         browser.close()
     real = [e for e in errors if "favicon" not in e and "Failed to load resource" not in e]
     assert not real, real

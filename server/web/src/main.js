@@ -1,3 +1,4 @@
+import { english, tr } from './i18n.js';
 import { api } from './api/client.js';
 import { connectEvents } from './api/events.js';
 import { h, svgIcon } from './components/dom.js';
@@ -17,10 +18,28 @@ const ICONS = {
   settings: 'M10 7a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM10 2v2M10 16v2M2 10h2M16 10h2M4.3 4.3l1.4 1.4M14.3 14.3l1.4 1.4M4.3 15.7l1.4-1.4M14.3 5.7l1.4-1.4',
 };
 const icon = (k) => svgIcon(ICONS[k], 'ico', '0 0 20 20', '1.7');
-const NAMES = { live: 'Live', history: 'Lịch sử', stats: 'Thống kê', devices: 'Thiết bị', settings: 'Cài đặt' };
+const NAMES = { live: 'Live', history: tr('Lịch sử', 'History'), stats: tr('Thống kê', 'Statistics'), devices: tr('Thiết bị', 'Devices'), settings: tr('Cài đặt', 'Settings') };
 const view = document.getElementById('view');
 const nav = document.getElementById('nav');
 let unmount = null;
+
+document.documentElement.lang = tr('vi', 'en');
+const language = document.getElementById('languageToggle');
+if (english) {
+  language.textContent = 'VI';
+  language.title = 'Tiếng Việt';
+  language.setAttribute('aria-label', language.title);
+  document.querySelector('.skip-link').textContent = 'Skip to main content';
+  nav.setAttribute('aria-label', 'Main navigation');
+  const theme = document.getElementById('themeToggle');
+  theme.title = 'Toggle light or dark mode';
+  theme.setAttribute('aria-label', theme.title);
+}
+language.onclick = () => {
+  try { localStorage.setItem('tn_lang', tr('en', 'vi')); }
+  catch { alert(tr('Hãy bật lưu trữ trình duyệt.', 'Enable browser storage.')); return; }
+  location.reload();
+};
 
 function route() {
   const name = (location.hash.replace('#/', '') || 'live');
@@ -32,7 +51,7 @@ function route() {
 }
 
 function chip(ok, name) {
-  return h('span', { class: 'chip', title: `${name}: ${ok ? 'kết nối' : 'mất kết nối'}` }, h('i', { class: `dot ${ok ? 'ok' : 'bad'}` }), h('span', { class: 'chip-t' }, name));
+  return h('span', { class: 'chip', title: (english ? `${name}: ${ok ? 'connected' : 'disconnected'}` : `${name}: ${ok ? 'kết nối' : 'mất kết nối'}`) }, h('i', { class: `dot ${ok ? 'ok' : 'bad'}` }), h('span', { class: 'chip-t' }, name));
 }
 
 function renderStatus() {
@@ -63,7 +82,7 @@ document.getElementById('themeToggle')?.addEventListener('click', () => {
 });
 
 const info = await api.get('/info').catch(() => ({ labels: [] }));
-store.set({ labels: info.labels });
+store.set({ labels: info.labels.map(b => ({ ...b, displayName: tr(b.name_vi, b.name_en || b.name_vi) })) });
 store.on(renderStatus);
 connectEvents();
 renderStatus();

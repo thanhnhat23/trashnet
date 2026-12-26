@@ -1,3 +1,4 @@
+import { english, locale, tr } from '../i18n.js';
 import { api } from '../api/client.js';
 import { h, svgIcon, toast } from '../components/dom.js';
 import { fmtGrams, fmtVnd } from '../components/widgets.js';
@@ -12,6 +13,11 @@ const IC_CLOCK = ['M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20z', 'M12 6v6l4 2'];
 const IC_IMAGE = ['M3 5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z', 'M8.5 10a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3z', 'M21 15l-5-5L5 21'];
 const IC_CLOSE = ['M18 6L6 18', 'M6 6l12 12'];
 
+function confidenceText(rec) {
+  if (rec.uncertain && !rec.item && rec.confidence === 0) return tr('Chưa nhận diện', 'Unidentified');
+  return `${Math.round((rec.confidence || 0) * 100)}%`;
+}
+
 function fmtTime(ts) {
   const d = new Date(ts * 1000);
   const pad = (n) => String(n).padStart(2, '0');
@@ -25,18 +31,18 @@ export function mount(root) {
   let searchText = '';
   let allItems = [];
 
-  const countBadge = h('span', { class: 'hist-count' }, '0 bản ghi');
+  const countBadge = h('span', { class: 'hist-count' }, tr('0 bản ghi', '0 records'));
   const filterWrap = h('div', { class: 'hist-filters' });
   const contentWrap = h('div', {});
 
-  const searchInput = h('input', { type: 'search', placeholder: 'Tìm lớp, vật thể…', 'aria-label': 'Tìm theo lớp hoặc vật thể' });
-  const gridBtn = h('button', { type: 'button', class: 'on', 'aria-pressed': 'true', 'aria-label': 'Xem dạng lưới', title: 'Xem dạng lưới' }, svgIcon(IC_GRID));
-  const tableBtn = h('button', { type: 'button', 'aria-pressed': 'false', 'aria-label': 'Xem dạng bảng', title: 'Xem dạng bảng' }, svgIcon(IC_LIST));
+  const searchInput = h('input', { type: 'search', placeholder: tr('Tìm lớp, vật thể…', 'Search classes or items…'), 'aria-label': tr('Tìm theo lớp hoặc vật thể', 'Search by class or item') });
+  const gridBtn = h('button', { type: 'button', class: 'on', 'aria-pressed': 'true', 'aria-label': tr('Xem dạng lưới', 'Grid view'), title: tr('Xem dạng lưới', 'Grid view') }, svgIcon(IC_GRID));
+  const tableBtn = h('button', { type: 'button', 'aria-pressed': 'false', 'aria-label': tr('Xem dạng bảng', 'Table view'), title: tr('Xem dạng bảng', 'Table view') }, svgIcon(IC_LIST));
 
   const csvBtn = h('a', { class: 'btn', href: '/api/v1/history/export.csv', download: 'trashnet-history.csv' },
-    svgIcon(IC_DOWNLOAD), h('span', {}, 'Tải CSV'));
+    svgIcon(IC_DOWNLOAD), h('span', {}, tr('Tải CSV', 'Download CSV')));
   const clearBtn = h('button', { type: 'button', class: 'btn-danger' },
-    svgIcon(IC_TRASH), h('span', {}, 'Xóa tất cả'));
+    svgIcon(IC_TRASH), h('span', {}, tr('Xóa tất cả', 'Delete all')));
 
   function openLightbox(rec) {
     if (!rec.thumb) return;
@@ -48,19 +54,19 @@ export function mount(root) {
       if (prevFocus && typeof prevFocus.focus === 'function') prevFocus.focus();
     };
     const onKey = (e) => { if (e.key === 'Escape') close(); };
-    const closeBtn = h('button', { type: 'button', onClick: close }, svgIcon(IC_CLOSE), 'Đóng');
+    const closeBtn = h('button', { type: 'button', onClick: close }, svgIcon(IC_CLOSE), tr('Đóng', 'Close'));
     const modal = h('div', {
       class: 'hist-modal', role: 'dialog', 'aria-modal': 'true',
-      'aria-label': `Xem ảnh ${b.name_vi || rec.label}`,
+      'aria-label': (english ? `View photo of ${b.displayName || rec.label}` : `Xem ảnh ${b.displayName || rec.label}`),
       onClick: (e) => { if (e.target === modal) close(); },
     },
       h('div', { class: 'hist-modal-card' },
-        h('img', { src: rec.thumb, alt: `Ảnh phân loại ${b.name_vi || rec.label}` }),
+        h('img', { src: rec.thumb, alt: (english ? `Sorted item ${b.displayName || rec.label}` : `Ảnh phân loại ${b.displayName || rec.label}`) }),
         h('div', { class: 'hist-modal-foot' },
           h('div', {},
-            h('strong', { style: { color: b.color } }, `${b.name_vi || rec.label} · Ngăn ${rec.bin || b.bin || '?'}`),
+            h('strong', { style: { color: b.color } }, (english ? `${b.displayName || rec.label} · Bin ${rec.bin || b.bin || '?'}` : `${b.displayName || rec.label} · Ngăn ${rec.bin || b.bin || '?'}`)),
             h('span', { class: 'mono muted', style: { marginLeft: '10px', fontSize: '12.5px' } },
-              `${Math.round((rec.confidence || 0) * 100)}% · ${new Date(rec.ts * 1000).toLocaleString('vi-VN')}`),
+              `${confidenceText(rec)} · ${new Date(rec.ts * 1000).toLocaleString(locale)}`),
             rec.item ? h('div', { class: 'muted small0' }, `YOLO: ${rec.item} (${Math.round((rec.item_conf || 0) * 100)}%)`) : null),
           closeBtn)));
     window.addEventListener('keydown', onKey);
@@ -88,12 +94,12 @@ export function mount(root) {
         type: 'button',
         class: `hist-filter ${selectedLabel === '' ? 'on' : ''}`,
         onClick: () => { selectedLabel = ''; renderFilters(); renderList(); },
-      }, 'Tất cả ', h('span', { class: 'mono' }, `(${allItems.length})`)),
+      }, tr('Tất cả ', 'All '), h('span', { class: 'mono' }, `(${allItems.length})`)),
       ...labels.map((b) => h('button', {
         type: 'button',
         class: `hist-filter ${selectedLabel === b.id ? 'on' : ''}`,
         onClick: () => { selectedLabel = b.id; renderFilters(); renderList(); },
-      }, h('i', { class: 'swatch', style: { background: b.color } }), `${b.name_vi} `, h('span', { class: 'mono' }, `(${counts[b.id] || 0})`))),
+      }, h('i', { class: 'swatch', style: { background: b.color } }), `${b.displayName} `, h('span', { class: 'mono' }, `(${counts[b.id] || 0})`))),
     ];
     filterWrap.replaceChildren(...btns);
   }
@@ -104,50 +110,50 @@ export function mount(root) {
       if (selectedLabel && r.label !== selectedLabel) return false;
       if (!q) return true;
       const b = store.bin(r.label);
-      const hay = `${r.label} ${b.name_vi || ''} ${r.item || ''} ${fmtTime(r.ts)}`.toLowerCase();
+      const hay = `${r.label} ${b.displayName || ''} ${r.item || ''} ${fmtTime(r.ts)}`.toLowerCase();
       return hay.includes(q);
     });
   }
 
   function renderCard(rec) {
     const b = store.bin(rec.label);
-    const pct = `${Math.round((rec.confidence || 0) * 100)}%`;
+    const pct = confidenceText(rec);
     const thumbEl = rec.thumb
-      ? h('img', { src: rec.thumb, loading: 'lazy', decoding: 'async', width: 320, height: 240, alt: b.name_vi || rec.label })
+      ? h('img', { src: rec.thumb, loading: 'lazy', decoding: 'async', width: 320, height: 240, alt: b.displayName || rec.label })
       : h('div', { class: 'hist-thumb-empty' }, svgIcon(IC_IMAGE, 'svg-ic lg'));
 
     return h('article', { class: 'hist-card' },
-      h('button', { type: 'button', class: 'hist-thumb', 'aria-label': `Phóng to ảnh ${b.name_vi || rec.label}`, onClick: () => openLightbox(rec) },
+      h('button', { type: 'button', class: 'hist-thumb', 'aria-label': (english ? `Enlarge photo of ${b.displayName || rec.label}` : `Phóng to ảnh ${b.displayName || rec.label}`), onClick: () => openLightbox(rec) },
         thumbEl,
         h('div', { class: 'hist-overlay-top' },
           h('span', { class: 'hist-bin-tag' },
             h('i', { class: 'swatch', style: { background: b.color } }),
-            `${b.name_vi || rec.label}`),
+            `${b.displayName || rec.label}`),
           h('span', { class: 'hist-conf-tag' }, pct))),
       h('div', { class: 'hist-body' },
         h('div', { class: 'hist-row' },
-          h('span', { class: 'hist-item-name' }, rec.item ? `${rec.item} · ${Math.round((rec.item_conf || 0) * 100)}%` : `Ngăn ${rec.bin || b.bin || '?'}`),
-          rec.uncertain ? h('span', { class: 'hist-warn-tag' }, 'Không chắc') : null),
+          h('span', { class: 'hist-item-name' }, rec.item ? `${rec.item} · ${Math.round((rec.item_conf || 0) * 100)}%` : (english ? `Bin ${rec.bin || b.bin || '?'}` : `Ngăn ${rec.bin || b.bin || '?'}`)),
+          rec.uncertain ? h('span', { class: 'hist-warn-tag' }, tr('Không chắc', 'Uncertain')) : null),
         h('div', { class: 'hist-meta-row' },
           h('span', { class: 'hist-time' }, svgIcon(IC_CLOCK), fmtTime(rec.ts)),
           rec.weight_g != null
             ? h('span', { class: 'hist-weight' }, fmtGrams(rec.weight_g), rec.price_vnd ? ` · ${fmtVnd(rec.price_vnd)}` : '')
-            : h('span', { class: 'mono' }, `Ngăn ${rec.bin || b.bin || '?'}`)),
+            : h('span', { class: 'mono' }, (english ? `Bin ${rec.bin || b.bin || '?'}` : `Ngăn ${rec.bin || b.bin || '?'}`))),
         h('div', { class: 'hist-foot' },
           h('span', { class: 'mono muted', style: { fontSize: '11px' } }, `#${rec.id}`),
-          h('button', { type: 'button', class: 'hist-del-btn', onClick: () => deleteOne(rec.id) }, svgIcon(IC_TRASH), 'Xóa'))));
+          h('button', { type: 'button', class: 'hist-del-btn', onClick: () => deleteOne(rec.id) }, svgIcon(IC_TRASH), tr('Xóa', 'Delete')))));
   }
 
   function renderTable(items) {
     return h('div', { class: 'hist-table-wrap' },
       h('table', { class: 'hist-table' },
         h('thead', {}, h('tr', {},
-          h('th', {}, 'Ảnh'),
-          h('th', {}, 'Ngăn phân loại'),
-          h('th', {}, 'Lớp YOLO'),
-          h('th', {}, 'Tin cậy'),
-          h('th', {}, 'Cân nặng'),
-          h('th', {}, 'Thời gian'),
+          h('th', {}, tr('Ảnh', 'Photo')),
+          h('th', {}, tr('Ngăn phân loại', 'Destination')),
+          h('th', {}, tr('Lớp YOLO', 'YOLO class')),
+          h('th', {}, tr('Tin cậy', 'Confidence')),
+          h('th', {}, tr('Cân nặng', 'Weight')),
+          h('th', {}, tr('Thời gian', 'Time')),
           h('th', { style: { textAlign: 'right' } }, ''))),
         h('tbody', {}, items.map((rec) => {
           const b = store.bin(rec.label);
@@ -158,26 +164,26 @@ export function mount(root) {
             h('td', {},
               h('span', { style: { display: 'inline-flex', alignItems: 'center', gap: '6px', fontWeight: 600 } },
                 h('i', { class: 'swatch', style: { background: b.color } }),
-                `${b.name_vi || rec.label}`),
-              rec.uncertain ? h('span', { class: 'hist-warn-tag', style: { marginLeft: '6px' } }, 'Không chắc') : null),
+                `${b.displayName || rec.label}`),
+              rec.uncertain ? h('span', { class: 'hist-warn-tag', style: { marginLeft: '6px' } }, tr('Không chắc', 'Uncertain')) : null),
             h('td', { class: 'mono' }, rec.item ? `${rec.item} (${Math.round((rec.item_conf || 0) * 100)}%)` : '--'),
-            h('td', { class: 'mono', style: { fontWeight: 600 } }, `${Math.round((rec.confidence || 0) * 100)}%`),
+            h('td', { class: 'mono', style: { fontWeight: 600 } }, confidenceText(rec)),
             h('td', { class: 'mono' }, rec.weight_g != null ? `${fmtGrams(rec.weight_g)}${rec.price_vnd ? ` · ${fmtVnd(rec.price_vnd)}` : ''}` : '--'),
             h('td', { class: 'mono muted' }, fmtTime(rec.ts)),
             h('td', { style: { textAlign: 'right' } },
-              h('button', { type: 'button', class: 'hist-del-btn', onClick: () => deleteOne(rec.id) }, svgIcon(IC_TRASH), 'Xóa')));
+              h('button', { type: 'button', class: 'hist-del-btn', onClick: () => deleteOne(rec.id) }, svgIcon(IC_TRASH), tr('Xóa', 'Delete'))));
         }))));
   }
 
   function renderList() {
     const items = getFiltered();
-    countBadge.textContent = `${items.length} bản ghi`;
+    countBadge.textContent = (english ? `${items.length} ${items.length === 1 ? 'record' : 'records'}` : `${items.length} bản ghi`);
     if (!items.length) {
       contentWrap.replaceChildren(
         h('div', { class: 'hist-empty' },
           svgIcon(IC_CLOCK, 'svg-ic lg'),
-          h('div', { style: { fontWeight: 600, color: 'var(--text)' } }, allItems.length ? 'Không có bản ghi khớp bộ lọc' : 'Chưa có lịch sử phân loại'),
-          h('div', { style: { fontSize: '12.5px' } }, 'Các lượt chụp và phân loại rác sẽ tự động lưu tại đây.')));
+          h('div', { style: { fontWeight: 600, color: 'var(--text)' } }, allItems.length ? tr('Không có bản ghi khớp bộ lọc', 'No matching records') : tr('Chưa có lịch sử phân loại', 'No sorting history yet')),
+          h('div', { style: { fontSize: '12.5px' } }, tr('Các lượt chụp và phân loại rác sẽ tự động lưu tại đây.', 'Captured items and sorting results will appear here.'))));
       return;
     }
     if (viewMode === 'table') {
@@ -215,12 +221,12 @@ export function mount(root) {
   });
 
   clearBtn.addEventListener('click', async () => {
-    if (!confirm('Xóa toàn bộ lịch sử phân loại?')) return;
-    try { await api.del('/history'); load(); toast('Đã xóa toàn bộ lịch sử'); } catch (e) { toast(e.message); }
+    if (!confirm(tr('Xóa toàn bộ lịch sử phân loại?', 'Delete all sorting history?'))) return;
+    try { await api.del('/history'); load(); toast(tr('Đã xóa toàn bộ lịch sử', 'Sorting history cleared')); } catch (e) { toast(e.message); }
   });
 
   const head = h('div', { class: 'hist-head' },
-    h('div', { class: 'hist-title-group' }, h('h1', { class: 'hist-title' }, 'Lịch sử phân loại'), countBadge),
+    h('div', { class: 'hist-title-group' }, h('h1', { class: 'hist-title' }, tr('Lịch sử phân loại', 'Sorting history')), countBadge),
     h('div', { class: 'hist-actions' },
       h('div', { class: 'hist-view-seg' }, gridBtn, tableBtn),
       csvBtn, clearBtn));

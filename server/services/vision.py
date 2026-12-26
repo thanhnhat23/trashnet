@@ -37,6 +37,34 @@ def to_gray(frame: np.ndarray) -> np.ndarray:
     return cv2.GaussianBlur(gray, (7, 7), 0)
 
 
+def trim_battery_shadow(frame: np.ndarray, box: Box) -> Box:
+    """Trim soft margins while keeping the cap and body edges of a cylindrical cell."""
+    x1, y1, x2, y2 = box.as_list()
+    if min(box.w, box.h) < 24 or max(box.w, box.h) < 1.35 * min(box.w, box.h):
+        return box
+    # Include context so edges touching the predicted box are still visible.
+    left, top = max(0, x1 - 5), max(0, y1 - 5)
+    gray = to_gray(frame[top:y2 + 5, left:x2 + 5])
+    edges = cv2.Canny(gray, 15, 40, L2gradient=True)
+    edges = edges[y1 - top:y2 - top, x1 - left:x2 - left]
+    contours, _ = cv2.findContours(edges, cv2.RETR_LIST, cv2.CHAIN_APPROX_NONE)
+    parts = [c for c in contours if len(c) >= 12]
+    if not parts:
+        return box
+    x, y, w, h = cv2.boundingRect(np.concatenate(parts))
+    # A highlight or just the terminal is insufficient evidence to crop.
+    if (max(w, h) > 1.45 * min(w, h) or min(w, h) < 0.6 * min(box.w, box.h)
+            or w * h < 0.18 * box.w * box.h):
+        return box
+    pad = max(4, round(0.08 * min(w, h)))
+    left, top = max(0, x - pad), max(0, y - pad)
+    width = min(box.w, x + w + pad) - left
+    height = min(box.h, y + h + pad) - top
+    if width * height > 0.85 * box.w * box.h:
+        return box
+    return Box(x1 + left, y1 + top, width, height, width * height / float(frame.shape[0] * frame.shape[1]))
+
+
 def sharpness(img: np.ndarray) -> float:
     """Variance of the Laplacian; low values mean a blurry image."""
     gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY) if img.ndim == 3 else img
@@ -162,15 +190,26 @@ def find_object(frame: np.ndarray, ref: TrayReference, min_area_frac: float = 0.
     mask = cv2.morphologyEx(mask, cv2.MORPH_OPEN, k_open)
     # A thin closed rim encloses the whole tray without changing its interior.
     # Count actual changed pixels and keep separate objects inside the rim.
-    count, _, stats, _ = cv2.connectedComponentsWithStats(mask)
-    if count <= 1:
-        return None
-    best = 1 + np.argmax(stats[1:, cv2.CC_STAT_AREA])
-    x, y, w, h, area = stats[best].tolist()
-    frac = area / mask.size
-    if frac < min_area_frac or frac > MAX_AREA_FRAC:
-        return None
-    return Box(x, y, w, h, float(frac))
+    count, components, stats, _ = cv2.connectedComponentsWithStats(mask)
+    contrast = None
+    for i in sorted(range(1, count), key=lambda j: stats[j, cv2.CC_STAT_AREA], reverse=True):
+        x, y, w, h, area = stats[i].tolist()
+        frac = area / mask.size
+        if not min_area_frac <= frac <= MAX_AREA_FRAC:
+            continue
+        if tray_only:
+            # A soft shadow can fill one side of the tray. Require a visible
+            # edge in the camera image, not just the artificial mask boundary.
+            if contrast is None:
+                contrast = cv2.morphologyEx(gray, cv2.MORPH_GRADIENT, np.ones((7, 7), np.uint8))
+            region = (components[y:y+h, x:x+w] == i).astype(np.uint8)
+            contours, _ = cv2.findContours(region, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)
+            edge = max(contours, key=len)[:, 0]
+            values = contrast[y + edge[:, 1], x + edge[:, 0]]
+            if np.mean(values >= max(5, min_diff * 0.6)) < 0.25:
+                continue
+        return Box(x, y, w, h, float(frac))
+    return None
 
 
 def region_change(frame: np.ndarray, ref: TrayReference, x1: int, y1: int, x2: int, y2: int,

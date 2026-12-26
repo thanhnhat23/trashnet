@@ -101,23 +101,53 @@ def test_sse_hello_and_result_event(env):
     assert hello.startswith("event: hello")
 
     seen = []
+    subscribed = threading.Event()
 
     def listen():
         with httpx.stream("GET", f"http://127.0.0.1:{env.port}/api/v1/events", timeout=20) as r:
             for line in r.iter_lines():
                 if line.startswith("event: "):
                     seen.append(line[7:])
+                    if seen[-1] == "hello":
+                        subscribed.set()
                 if "result" in seen:
                     return
 
     t = threading.Thread(target=listen)
     t.start()
-    time.sleep(0.5)
+    assert subscribed.wait(10)
     env.devices.state.object = False
     env.client.post("/camera/reference")
-    _sort(env, BLUE)
+    result = _sort(env, BLUE)
     t.join(10)
     assert "result" in seen and "sort" in seen
+    hello = env.client.get("/events?once=1").text
+    snapshot = json.loads(hello.split("data: ", 1)[1])
+    assert snapshot["result"]["id"] == result["id"]
+    assert snapshot["result"]["dispatch"]["state"] == "done"
+
+
+def test_status_queries_share_inflight_request_and_recover(env, monkeypatch):
+    import asyncio
+    from services.device_clients import DeviceError
+
+    calls = []
+
+    async def status():
+        calls.append(1)
+        await asyncio.sleep(0.02)
+        if len(calls) == 1:
+            raise DeviceError("timeout")
+        return {"role": "actuator", "state": "idle"}
+
+    async def check():
+        orch = env.container.orch
+        first = await asyncio.gather(orch._status(0), orch._status(0))
+        assert first == [{}, {}] and len(calls) == 1
+        assert (await orch._status(0))["online"] and len(calls) == 2
+
+    monkeypatch.setattr(env.container.act, "status", status)
+    asyncio.run(check())
 
 
 def test_settings_api_key_guard(env):

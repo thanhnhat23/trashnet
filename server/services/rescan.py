@@ -2,6 +2,7 @@
 import asyncio
 import logging
 import socket
+import time
 from typing import Optional
 
 import httpx
@@ -37,16 +38,17 @@ async def probe(http: httpx.AsyncClient, base: str, timeout: float = 1.5) -> Opt
     try:
         r = await http.get(base.rstrip("/") + "/status", timeout=timeout)
         data = r.json()
-        return data if isinstance(data, dict) and data.get("role") in ROLES else None
+        return data if r.status_code == 200 and isinstance(data, dict) and data.get("role") in ROLES else None
     except (httpx.HTTPError, ValueError):
         return None
 
 
 async def _resolve(name: str) -> str:
     try:
-        infos = await asyncio.get_running_loop().getaddrinfo(name, 80, family=socket.AF_INET)
+        infos = await asyncio.wait_for(
+            asyncio.get_running_loop().getaddrinfo(name, 80, family=socket.AF_INET), 1.5)
         return infos[0][4][0] if infos else ""
-    except OSError:
+    except (OSError, asyncio.TimeoutError):
         return ""
 
 
@@ -71,20 +73,29 @@ async def rescan(c, deep: bool = True) -> list[dict]:
     """Re-check every device; deep=True also sweeps the LAN for devices that are missing."""
     reg, http = c.registry, c.http
     missing: set[str] = set()
-    for role in ROLES:
+    async def check(role):
+        started = time.time()
         url = reg.url(role)
-        data = await probe(http, url) if url else None
+        if role == "actuator" and url and hasattr(c, "orch"):
+            data = await c.orch._status(max_age=0.35)
+        else:
+            data = await probe(http, url) if url else None
         if data and data.get("role") == role:
             reg.update(role, url, data, "probe")
-            continue
+            return
         # name-based lookup (mDNS / router DNS)
         ip = await _resolve(NAMES[role])
         data = await probe(http, f"http://{ip}") if ip else None
         if data and data.get("role") == role:
             reg.update(role, f"http://{ip}", data, "mdns")
-            continue
+            return
+        # Do not override a heartbeat or a successful poll received while DNS waited.
+        if role in reg.devices and reg.devices[role].last_seen >= started:
+            return
         reg.mark_down(role)
         missing.add(role)
+
+    await asyncio.gather(*(check(role) for role in ROLES))
     if missing and deep:
         for prefix in local_prefixes():
             found = await sweep(http, prefix, missing)

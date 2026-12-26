@@ -524,7 +524,10 @@ static void run_sort(int bin) {
     g_snap.last_item_job[0] = 0;   /* this job has not weighed anything (yet) */
     g_snap.last_item_ok = false;
     xSemaphoreGive(g_lock);
-    if (bin == scale_bin) w0_ok = scale_wait_stable(1500, false, &w0);   /* weight before: the tray is still at rest */
+    if (bin == scale_bin) {
+        set_state(ST_MOVING, "preweigh");
+        w0_ok = scale_wait_stable(1500, false, &w0);
+    }
     goto_bin(bin);
     if (bin == lid_bin) lid_move(true);
     vTaskDelay(pdMS_TO_TICKS(g_cal.lid_settle_ms));

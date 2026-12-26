@@ -1,3 +1,4 @@
+import { english, locale, tr } from '../i18n.js';
 import { h, svgIcon } from './dom.js';
 import { store } from '../state/store.js';
 
@@ -7,12 +8,13 @@ export function StatusDot(kind, text) {
 
 export function BinBadge(label) {
   const b = store.bin(label);
-  return h('span', { style: { color: b.color || 'inherit', fontWeight: 600 } }, b.name_vi || label);
+  return h('span', { style: { color: b.color || 'inherit', fontWeight: 600 } }, b.displayName || label);
 }
 
 export const STEP_TEXT = {
-  rotate: 'quay mâm', lid_open: 'mở nắp', dump: 'hất rác', lid_close: 'đóng nắp', weigh: 'cân', measure: 'đo ngăn', return: 'về ngăn 1',
-  jog: 'nhích mâm', servo: 'chỉnh servo',
+  preweigh: tr('chờ cân ổn định trước khi quay', 'waiting for the scale to settle'),
+  rotate: tr('quay mâm', 'rotating the tray'), lid_open: tr('mở nắp', 'opening the lid'), dump: tr('hất rác', 'tipping the tray'), lid_close: tr('đóng nắp', 'closing the lid'), weigh: tr('cân', 'weighing'), measure: tr('đo ngăn', 'measuring the bin'), return: tr('về ngăn 1', 'returning to bin 1'),
+  jog: tr('nhích mâm', 'jogging the tray'), servo: tr('chỉnh servo', 'adjusting the servo'),
 };
 
 /** Info bubble: hover or tap (focus) shows the text. */
@@ -26,11 +28,11 @@ function dispatchLine(r, sort) {
   const moving = d.state === 'pending' || d.state === 'sent';
   if (moving) {
     const step = sort?.step && sort.step !== 'idle' ? STEP_TEXT[sort.step] || sort.step : null;
-    return h('div', { class: 'disp run' }, h('i', { class: 'spin' }), step ? `Đang ${step}…` : `Đang gửi tới ngăn ${r.bin}…`);
+    return h('div', { class: 'disp run' }, h('i', { class: 'spin' }), step ? (english ? `${step}…` : `Đang ${step}…`) : (english ? `Sending to bin ${r.bin}…` : `Đang gửi tới ngăn ${r.bin}…`));
   }
   const text = {
-    done: `Đã hất vào ngăn ${r.bin} · ${(d.ms / 1000).toFixed(1)} s`, timeout: 'Actuator không phản hồi',
-    busy: 'Actuator đang bận', bin_full: `Ngăn ${r.bin} đầy, chưa hất`, error: 'Lỗi actuator',
+    done: (english ? `Sorted into bin ${r.bin} · ${(d.ms / 1000).toFixed(1)} s` : `Đã hất vào ngăn ${r.bin} · ${(d.ms / 1000).toFixed(1)} s`), timeout: tr('Actuator không phản hồi', 'Actuator timed out'),
+    busy: tr('Actuator đang bận', 'Actuator busy'), bin_full: (english ? `Bin ${r.bin} full. Item held.` : `Ngăn ${r.bin} đầy, chưa hất`), error: tr('Lỗi actuator', 'Actuator error'),
   }[d.state] || d.state;
   const glyph = d.state === 'done'
     ? svgIcon('M20 6L9 17l-5-5', 'svg-ic sm', '0 0 24 24', '2')
@@ -40,38 +42,38 @@ function dispatchLine(r, sort) {
 
 /** Result: winner + confidence, how far ahead of the runner-up, and the model's score for every bin. */
 export function ResultCard(r, sort) {
-  if (!r) return h('div', { class: 'res-card muted' }, 'Chưa có kết quả.');
-  if (r.has_object === false) return h('div', { class: 'res-card muted' }, 'Khay trống');
+  if (!r) return h('div', { class: 'res-card muted' }, tr('Chưa có kết quả.', 'No results yet.'));
+  if (r.has_object === false) return h('div', { class: 'res-card muted' }, tr('Khay trống', 'Empty tray'));
   if (r.detections?.length > 1) {
     return h('div', { class: 'res-card' },
-      h('strong', {}, `Phát hiện ${r.detections.length} món`),
+      h('strong', {}, (english ? `Detected ${r.detections.length} items` : `Phát hiện ${r.detections.length} món`)),
       h('div', { class: 'raw-chips' },
         r.detections.map((d) => h('span', { class: 'chip' }, `${d.item} ${pctText(d.confidence)}`))),
       r.source === 'upload' ? null : h('div', { class: 'verdict warn' },
-        'Khay đang giữ các món. Hãy để lại một món để phân loại.'));
+        tr('Khay đang giữ các món. Hãy để lại một món để phân loại.', 'Multiple items on the tray. Leave just one to sort.')));
   }
   const b = store.bin(r.label);
   const scores = r.scores || r.probs || {};
   const rows = store.get().labels.map((x) => ({ ...x, v: Number(scores[x.id] || 0) })).sort((x, y) => y.v - x.v);
   const [first, second] = rows;
   const margin = r.margin ?? (first && second ? first.v - second.v : 0);
-  const [kind, verdict] = r.uncertain ? ['bad', 'Không chắc → bỏ vào Rác khác']
-    : margin >= 0.3 ? ['ok', 'Chắc chắn'] : margin >= 0.1 ? ['warn', 'Khá chắc'] : ['bad', 'Phân vân'];
-  const gap = second && second.v > 0 ? ` · hơn ${second.name_vi} ${Math.round(margin * 100)} điểm` : '';
+  const [kind, verdict] = r.uncertain ? ['bad', tr('Không chắc → bỏ vào Rác khác', 'Uncertain → Other')]
+    : margin >= 0.3 ? ['ok', tr('Chắc chắn', 'High confidence')] : margin >= 0.1 ? ['warn', tr('Khá chắc', 'Likely')] : ['bad', tr('Phân vân', 'Uncertain')];
+  const gap = second && second.v > 0 ? (english ? ` · ${Math.round(margin * 100)} pts ahead of ${second.displayName}` : ` · hơn ${second.displayName} ${Math.round(margin * 100)} điểm`) : '';
   const pct = (v) => (v > 0 && v < 0.01 ? '<1%' : `${Math.round(v * 100)}%`);
   return h('div', { class: 'res-card' },
     h('div', { class: 'result' },
-      h('span', { style: { color: b.color } }, `${b.name_vi || r.label}`, h('small', {}, `Ngăn ${r.bin}`)),
+      h('span', { style: { color: b.color } }, `${b.displayName || r.label}`, h('small', {}, (english ? `Bin ${r.bin}` : `Ngăn ${r.bin}`))),
       h('span', { class: 'pct', style: { color: b.color } }, `${Math.round((r.confidence || 0) * 100)}%`)),
-    h('div', { class: `verdict ${kind}` }, verdict + gap, r.blurry ? h('span', { class: 'muted' }, ' · ảnh hơi mờ') : null),
-    rows.length ? h('div', { class: 'scores', title: 'Điểm model cho từng ngăn (YOLO chấm từng loại riêng, không cộng thành 100%)' },
+    h('div', { class: `verdict ${kind}` }, verdict + gap, r.blurry ? h('span', { class: 'muted' }, tr(' · ảnh hơi mờ', ' · slightly blurry')) : null),
+    rows.length ? h('div', { class: 'scores', title: tr('Điểm model cho từng ngăn (YOLO chấm từng loại riêng, không cộng thành 100%)', 'YOLO scores each class independently. Bin scores need not add up to 100%.') },
       rows.map((x) => h('div', { class: `score-row ${x.id === first.id ? 'win' : ''}` },
-        h('span', { class: 'score-name' }, h('b', {}, x.bin), x.name_vi),
+        h('span', { class: 'score-name' }, h('b', {}, x.bin), x.displayName),
         h('span', { class: 'score-bar' }, h('i', { style: { width: `${Math.max(0, Math.min(1, x.v)) * 100}%`, background: x.color } })),
         h('span', { class: 'score-val mono' }, pct(x.v))))) : null,
     rawLines(r),
-    r.timing ? h('div', { class: 'muted small0', title: 'Thời gian model xử lý một ảnh / cả lần phân loại' },
-      `AI ${Math.round(r.timing.detect_ms)} ms/ảnh · cả lần ${(r.timing.total_ms / 1000).toFixed(1)} s`) : null,
+    r.timing ? h('div', { class: 'muted small0', title: tr('Thời gian model xử lý một ảnh / cả lần phân loại', 'Model time per frame and total classification time') },
+      (english ? `AI ${Math.round(r.timing.detect_ms)} ms/frame · total ${(r.timing.total_ms / 1000).toFixed(1)} s` : `AI ${Math.round(r.timing.detect_ms)} ms/ảnh · cả lần ${(r.timing.total_ms / 1000).toFixed(1)} s`)) : null,
     weightLine(r),
     dispatchLine(r, sort));
 }
@@ -82,8 +84,8 @@ const pctText = (v) => (v > 0 && v < 0.01 ? '<1%' : `${Math.round(v * 100)}%`);
 function rawLines(r) {
   const raw = Object.entries(r.raw_scores || {}).sort((a, b) => b[1] - a[1]);
   if (!r.item && !raw.length) return null;
-  return h('div', { class: 'raw', title: 'Điểm của từng lớp gốc của model YOLO, dùng để điều chỉnh việc huấn luyện' },
-    r.item ? h('div', { class: 'raw-item' }, h('b', {}, `${r.item} ${pctText(r.item_conf || 0)}`), h('span', { class: 'muted' }, ' · lớp model nhìn thấy')) : null,
+  return h('div', { class: 'raw', title: tr('Điểm của từng lớp gốc của model YOLO, dùng để điều chỉnh việc huấn luyện', 'Raw YOLO class scores for training review') },
+    r.item ? h('div', { class: 'raw-item' }, h('b', {}, `${r.item} ${pctText(r.item_conf || 0)}`), h('span', { class: 'muted' }, tr(' · lớp model nhìn thấy', ' · detected class'))) : null,
     raw.length > 1 ? h('div', { class: 'raw-chips' }, raw.map(([k, v]) => h('span', { class: `chip ${k === r.item ? 'win' : ''}` }, `${k} ${pctText(v)}`))) : null);
 }
 
@@ -92,12 +94,12 @@ export function fmtGrams(g) {
   if (g == null) return '--';
   return g >= 1000 ? `${(g / 1000).toFixed(2).replace('.', ',')} kg` : `${Math.round(g)} g`;
 }
-export const fmtVnd = (v) => `${Math.round(v || 0).toLocaleString('vi-VN')} đ`;
+export const fmtVnd = (v) => (english ? `${Math.round(v || 0).toLocaleString(locale)} VND` : `${Math.round(v || 0).toLocaleString(locale)} đ`);
 
 /** Weight and price of the item (only the bin with the load cell reports them). */
 function weightLine(r) {
   if (!r.weighed) return null;
-  if (r.weight_g == null) return h('div', { class: 'weight muted' }, 'Không cân được vật này');
+  if (r.weight_g == null) return h('div', { class: 'weight muted' }, tr('Không cân được vật này', 'Could not weigh this item'));
   return h('div', { class: 'weight' }, h('b', {}, fmtGrams(r.weight_g)),
     r.price_vnd ? h('span', {}, ` · ≈ ${fmtVnd(r.price_vnd)}`) : null);
 }
@@ -134,7 +136,7 @@ export function DeviceRow(d, name) {
   return h('div', { class: 'dev' },
     h('i', { class: `dot ${d?.online ? 'ok' : 'bad'}` }),
     h('div', { class: 'grow' }, h('div', { class: 'dev-name' }, name),
-      h('div', { class: 'muted mono small0' }, d?.url ? d.url.replace(/^https?:\/\//, '') : 'chưa tìm thấy')));
+      h('div', { class: 'muted mono small0' }, d?.url ? d.url.replace(/^https?:\/\//, '') : tr('chưa tìm thấy', 'not found'))));
 }
 
 const NS = 'http://www.w3.org/2000/svg';
@@ -162,10 +164,10 @@ export function BarChart(items) {
 }
 
 /** Donut: share of each item; centre shows the total. Legend with values sits beside it. */
-export function Donut(items, centreLabel = 'tổng') {
+export function Donut(items, centreLabel = tr('tổng', 'total')) {
   const total = items.reduce((a, i) => a + i.value, 0);
   const R = 52, C = 2 * Math.PI * R, GAP = 2;
-  const root = svg('svg', { viewBox: '0 0 140 140', width: 140, height: 140, role: 'img', 'aria-label': 'Tỉ lệ theo loại rác' });
+  const root = svg('svg', { viewBox: '0 0 140 140', width: 140, height: 140, role: 'img', 'aria-label': tr('Tỉ lệ theo loại rác', 'Waste breakdown') });
   root.append(svg('circle', { cx: 70, cy: 70, r: R, fill: 'none', stroke: 'var(--line)', 'stroke-width': 16 }));
   let acc = 0;
   if (total > 0) for (const i of items) {
@@ -192,7 +194,7 @@ export function Columns(items, { height = 140 } = {}) {
   const max = Math.max(1, ...items.map((i) => i.value));
   const top = Math.ceil(max / 4) * 4 || 4;
   const bw = Math.min(28, ((W - padL) / Math.max(n, 1)) * 0.6), step = (W - padL) / Math.max(n, 1);
-  const el = svg('svg', { viewBox: `0 0 ${W} ${height + padB + padT}`, width: '100%', role: 'img', 'aria-label': 'Số lần phân loại theo ngày' });
+  const el = svg('svg', { viewBox: `0 0 ${W} ${height + padB + padT}`, width: '100%', role: 'img', 'aria-label': tr('Số lần phân loại theo ngày', 'Daily sorts') });
   for (let g = 0; g <= 4; g++) {
     const y = padT + height - (g / 4) * height;
     el.append(svg('line', { x1: padL, x2: W, y1: y, y2: y, stroke: 'var(--line)', 'stroke-width': 1 }),
@@ -214,5 +216,5 @@ export function Columns(items, { height = 140 } = {}) {
 /** Round bin button: number inside, bin name below. */
 export function BinDot(bin, { active, onClick }) {
   return h('button', { class: `bin-dot ${active ? 'on' : ''}`, style: { '--c': bin.color }, onClick },
-    h('span', { class: 'bin-circle' }, bin.bin), h('span', { class: 'bin-name' }, bin.name_vi));
+    h('span', { class: 'bin-circle' }, bin.bin), h('span', { class: 'bin-name' }, bin.displayName));
 }

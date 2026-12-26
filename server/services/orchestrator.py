@@ -23,12 +23,15 @@ class Orchestrator:
         self.state = "idle"
         self.auto = False
         self._lock = asyncio.Lock()
+        self._status_lock = asyncio.Lock()
         self.last: Optional[dict] = None
+        self.pending: Optional[dict] = None
         self._full_bin = 0           # a bin that was full when an item was due: auto waits until it is emptied
         self._full_flags: Optional[list] = None
         # actuator monitor: the only place that polls GET /status (ESP32 httpd serves one request at a time)
         self.act_status: dict = {}
         self.act_ts = 0.0
+        self._act_url = ""
         self._act_evt = asyncio.Event()
         self._fast_until = 0.0
         self._done_status: dict = {}
@@ -90,6 +93,7 @@ class Orchestrator:
                 self.c.bus.publish("error", {"message": str(exc)})
                 result = {"ok": False, "error": str(exc)}
             finally:
+                self.pending = None
                 cooldown = float(self.c.cfg.get("cooldown_sec"))
                 if self.state != "error":
                     self._set("cooldown")
@@ -118,11 +122,15 @@ class Orchestrator:
         frames = [first] if first is not None else []
         if len(frames) < n:
             frames += await self._stream_frames(n - len(frames))
-        while len(frames) < n:
+        for _ in range(n - len(frames) + 2):
+            if len(frames) == n:
+                break
             data = await self.c.cam.capture(cap["res"], cap["q"], False, cap["warmup"])
             img = vision.decode_jpeg(data)
             if img is not None:
                 frames.append(img)
+        if len(frames) != n:
+            raise DeviceError("invalid camera frames")
         return frames
 
     @staticmethod
@@ -130,7 +138,7 @@ class Orchestrator:
         return any(vision.hand_in_frame(f) for f in frames) or any(
             vision.tray_moving(frames[0], f) for f in frames[1:])
 
-    async def _clear_before_sort(self, last: np.ndarray) -> bool:
+    async def _clear_before_sort(self, last: np.ndarray, result: dict) -> bool:
         # Inference can take long enough for someone to reach back in.
         fresh = await self._stream_frames(1)
         if not fresh:
@@ -139,7 +147,44 @@ class Orchestrator:
             if frame is None:
                 return False
             fresh = [frame]
-        return self.auto and not self._obstructed([last, fresh[0]])
+        frame = fresh[0]
+        auto = result["source"] == "auto"
+        if frame.shape != last.shape or vision.tray_moving(last, frame):
+            return False
+        if (auto and not self.auto) or vision.hand_in_frame(frame):
+            return False
+        # Stability alone cannot confirm presence (small items can disappear).
+        if not result["box"]:
+            return False
+        x1, y1, x2, y2 = result["box"]
+
+        def matches(box):
+            if not box:
+                return False
+            width = max(0, min(x2, box.x + box.w) - max(x1, box.x))
+            height = max(0, min(y2, box.y + box.h) - max(y1, box.y))
+            return width * height >= 0.3 * min(box.w * box.h, (x2 - x1) * (y2 - y1))
+
+        if self.c.ref.ready:
+            # An independent foreground check also vetoes a repeated YOLO false positive.
+            cfg = self.c.cfg
+            area = cfg.get("det_min_area_frac") if self.c.detector.available else cfg.get("min_area_frac")
+            foreground = vision.find_object(frame, self.c.ref, area, int(cfg.get("presence_min_diff")),
+                                            tray_only=True)
+            if not matches(foreground):
+                return False
+        if self.c.detector.available:
+            found = await asyncio.to_thread(self._locate, frame, tray_only=auto)
+            if len(found) != 1:
+                return False
+            d = found[0]
+            if result["confidence"] > 0 and d.conf == 0:
+                return False
+            if not matches(self._box_of(d, frame)):
+                return False
+        elif not self.c.ref.ready:
+            return False
+        return not auto or self.auto
 
     async def _peek(self) -> Optional[np.ndarray]:
         """One frame for the auto loop: the live stream frame when fresh, else a capture."""
@@ -194,9 +239,7 @@ class Orchestrator:
         best = int(np.argmax(sharp))
         result = self._result(decision, boxes[best], frames[best], source, blurry)
         self._attach_scores(result, [decision.probs.get(k, 0.0) for k in labels.LABEL_IDS])
-        if source == "auto" and not await self._clear_before_sort(frames[-1]):
-            return {"ok": True, "has_object": False, "reason": "tray_obstructed"}
-        return await self._finish(result, crops[best], source)
+        return await self._finish(result, crops[best], source, frames[-1])
 
     # ---- detection mode (YOLO bounding boxes) -----------------------------
     def _det_params(self) -> tuple[float, float, float]:
@@ -249,9 +292,10 @@ class Orchestrator:
             out.append(d)
         return out
 
-    def _box_of(self, det: det_mod.Det, frame: np.ndarray) -> vision.Box:
+    def _box_of(self, det: det_mod.Det, frame: np.ndarray, *, trim=True) -> vision.Box:
         h, w = frame.shape[:2]
-        return vision.Box(det.x1, det.y1, det.x2 - det.x1, det.y2 - det.y1, det.area / float(h * w))
+        box = vision.Box(det.x1, det.y1, det.x2 - det.x1, det.y2 - det.y1, det.area / float(h * w))
+        return vision.trim_battery_shadow(frame, box) if trim and det.raw == "Battery" else box
 
     def _decide_det(self, det: det_mod.Det, probs: Optional[np.ndarray],
                     frames: Optional[list[Optional[det_mod.Det]]] = None) -> inference.Decision:
@@ -282,7 +326,7 @@ class Orchestrator:
             self._set("detect")
             # one low-threshold pass per frame: used both to find the item and to score every bin
             t_det = time.perf_counter()
-            alls = [self.c.detector.detect(f, self.SCORE_FLOOR) for f in frames]
+            alls = [await asyncio.to_thread(self.c.detector.detect, f, self.SCORE_FLOOR) for f in frames]
             det_ms += (time.perf_counter() - t_det) * 1000.0
             objects = [self._locate(f, a, tray_only=source == "auto") for f, a in zip(frames, alls)]
             most = max(range(len(objects)), key=lambda i: len(objects[i]))
@@ -296,7 +340,8 @@ class Orchestrator:
             # dispatch bin 3, but a persistent unknown object still belongs there.
             if not any(dets) or (source == "auto" and sum(d is not None for d in dets) * 2 <= len(frames)):
                 return {"ok": True, "has_object": False}
-            sharp = [vision.sharpness(vision.crop_box(f, self._box_of(d, f) if d else None)) for f, d in zip(frames, dets)]
+            sharp = [vision.sharpness(vision.crop_box(f, self._box_of(d, f, trim=False) if d else None))
+                     for f, d in zip(frames, dets)]
             blurry = max(sharp) < cfg.get("blur_min")
             if not blurry:
                 break
@@ -325,10 +370,7 @@ class Orchestrator:
         self._attach_item(result, {k: v / wsum for k, v in raw.items()} if wsum else {}, best.raw)
         result["timing"] = {"detect_ms": round(det_ms / max(1, len(frames) * (attempt + 1)), 1), "frames": len(frames),
                             "total_ms": round((time.perf_counter() - t_cycle) * 1000.0)}
-        if source == "auto" and not await self._clear_before_sort(frames[-1]):
-            return {"ok": True, "has_object": False, "reason": "tray_obstructed"}
-        self._pool_uncertain(frames[idx], result, best, source)
-        return await self._finish(result, vision.crop_box(frames[idx], box), source)
+        return await self._finish(result, vision.crop_box(frames[idx], box), source, frames[-1], frames[idx], best)
 
     def _multiple_items(self, detections: list[det_mod.Det], frame: np.ndarray, source: str) -> dict:
         return {
@@ -336,7 +378,7 @@ class Orchestrator:
             "frame": [frame.shape[1], frame.shape[0]], "ts": time.time(),
             "dispatched": False,
             "detections": [
-                {"box": [d.x1, d.y1, d.x2, d.y2], "item": d.raw or d.label,
+                {"box": self._box_of(d, frame).as_list(), "item": d.raw or d.label,
                  "label": d.label, "confidence": round(d.conf, 4)}
                 for d in detections
             ],
@@ -361,7 +403,7 @@ class Orchestrator:
             return
         raw_idx = self.c.detector.raw_index(result.get("item") or "")
         try:
-            self.c.pool.save_uncertain(frame, [best.x1, best.y1, best.x2, best.y2], raw_idx if best.conf > 0 else None, {
+            self.c.pool.save_uncertain(frame, result["box"], raw_idx if best.conf > 0 else None, {
                 "why": why, "item": result.get("item"), "item_conf": result.get("item_conf"), "label": result["label"],
                 "confidence": result["confidence"], "raw_scores": result.get("raw_scores", {}), "source": source})
             result["pooled"] = why
@@ -393,11 +435,14 @@ class Orchestrator:
         result["item_conf"] = scores.get(item) if item else None
         result["raw_scores"] = scores
 
-    async def _finish(self, result: dict, crop, source: str) -> dict:
-        """Show the decision at once, then send it to the actuator and update the same result when done."""
-        result["dispatch"] = {"state": "pending", "job_id": "", "ms": 0}
-        self.c.bus.publish("result", {**result, "dispatch": dict(result["dispatch"])})  # snapshot: dict mutates below
-        await self._dispatch(result)
+    async def _finish(self, result: dict, crop, source: str, last, frame=None, best=None) -> dict:
+        await self._dispatch(result, last)
+        if result["dispatch"]["state"] == "cancelled":
+            if result.get("error"):
+                raise DeviceError(result["error"])
+            return {"ok": True, "has_object": False, "reason": "tray_obstructed", "dispatched": False}
+        if best is not None:
+            self._pool_uncertain(frame, result, best, source)
         rec = self.c.history.add(result["label"], result["confidence"], result["uncertain"], source, crop,
                                  weight_g=result.get("weight_g"), price_vnd=result.get("price_vnd"),
                                  item=result.get("item"), item_conf=result.get("item_conf"),
@@ -428,9 +473,9 @@ class Orchestrator:
             return bool(flags[bin_no - 1])
         return bin_no == 1 and bool(st.get("bin1_full"))
 
-    async def _dispatch(self, result: dict) -> None:
+    async def _dispatch(self, result: dict, last: np.ndarray) -> None:
         """Send the bin to the actuator and wait for the job; result['dispatch'] says what happened."""
-        self._set("dispatch", label=result["label"])
+        self._set("verify")
         t0 = time.monotonic()
         info = {"state": "sent", "job_id": "", "ms": 0}
         result["dispatch"] = info
@@ -438,12 +483,26 @@ class Orchestrator:
             deadline = time.monotonic() + float(self.c.cfg.get("job_timeout_sec"))
             while True:  # 409 busy (e.g. lid auto-open): retry until the deadline
                 st = await self._status(max_age=0)
+                if not st.get("online"):
+                    raise DeviceError("actuator status unavailable")
                 if self._bin_full(st, result["bin"]):
                     code, data = 409, {"error": "bin_full"}
                     break
                 if st.get("lid_open") and st.get("state") == "idle":
                     result["error"], info["state"] = "lid_open", "busy"
                     return
+                try:
+                    confirmed = await self._clear_before_sort(last, result)
+                except DeviceError as exc:
+                    log.warning("sort cancelled: final frame unavailable: %s", exc)
+                    info["state"] = "cancelled"
+                    result["error"] = str(exc)
+                    return
+                if not confirmed:
+                    info["state"] = "cancelled"
+                    log.info("sort cancelled: tray not confirmed")
+                    return
+                self._set("dispatch", label=result["label"])
                 code, data = await self.c.act.action(result["bin"], result["label"], result["name_vi"])
                 # Auto must observe the tray again after a busy response.
                 if result.get("source") == "auto" or code != 409 or data.get("error") != "busy" or time.monotonic() > deadline:
@@ -460,6 +519,8 @@ class Orchestrator:
                 return
             result["dispatched"], result["job_id"] = True, data.get("job_id", "")
             info["job_id"] = result["job_id"]
+            self.pending = {**result, "dispatch": {**info, "state": "pending"}}
+            self.c.bus.publish("result", self.pending)
             self._set("wait", job_id=result["job_id"])
             result["job_done"] = await self._wait_job(result["job_id"])
             info["state"] = "done" if result["job_done"] else "timeout"
@@ -487,14 +548,32 @@ class Orchestrator:
 
     async def _status(self, max_age: float = 1.5) -> dict:
         """Latest actuator status from the monitor; polls directly only when the monitor is stale."""
-        if time.monotonic() - self.act_ts <= max_age and self.act_status.get("online"):
-            return self.act_status
-        try:
-            st = {"online": True, **await self.c.act.status()}
-        except DeviceError:
-            return {}
-        self._store_status(st)
-        return st
+        requested = time.monotonic()
+        async with self._status_lock:
+            url = self.c.registry.url("actuator")
+            if url == self._act_url and self.act_ts >= requested - max_age:
+                return self.act_status
+            self._act_url = url
+            start = time.monotonic()
+            try:
+                st = {"online": True, **await self.c.act.status()}
+            except DeviceError as exc:
+                prev = self.act_status
+                log.warning("actuator status failed after %.2fs: %s (job=%s step=%s rssi=%s uptime=%s)",
+                            time.monotonic() - start, exc, prev.get("job_id"), prev.get("step"),
+                            prev.get("rssi"), prev.get("uptime"))
+                self.act_status, self.act_ts = {}, time.monotonic()
+                return {}
+            uptime = st.get("uptime")
+            if isinstance(uptime, (float, int)):
+                if uptime < getattr(self, "_last_uptime", 0):
+                    log.warning("actuator uptime reset: %s -> %s", self._last_uptime, uptime)
+                self._last_uptime = uptime
+            if time.monotonic() - start > 0.8:
+                log.warning("slow actuator status %.2fs step=%s rssi=%s", time.monotonic() - start,
+                            st.get("step"), st.get("rssi"))
+            self._store_status(st)
+            return st
 
     def _track_full(self, st: dict) -> None:
         """Publish a `bin_full` event whenever a bin turns full or stops being full (only bins with a sensor can)."""
@@ -568,7 +647,7 @@ class Orchestrator:
                 streak = 0
                 continue
             st = await self._status(max_age=0.35)
-            if st.get("lid_open") or st.get("state", "idle") != "idle" or await self._full_blocks():
+            if not st or st.get("lid_open") or st.get("state", "idle") != "idle" or await self._full_blocks():
                 streak = 0
                 continue
             try:
@@ -577,7 +656,7 @@ class Orchestrator:
                     streak, empty = 0, 0
                     continue
                 if detect_mode:
-                    present = bool(self._locate(frame, tray_only=True))
+                    present = bool(await asyncio.to_thread(self._locate, frame, tray_only=True))
                 else:
                     present = vision.find_object(frame, self.c.ref, self.c.cfg.get("min_area_frac"),
                                                  tray_only=True) is not None
@@ -669,12 +748,8 @@ class Orchestrator:
             await asyncio.sleep(0.25 if fast else 0.35 if self.c.bus.count else 1.0)
             if not self.c.registry.url("actuator") or (self.c.bus.count == 0 and not fast):
                 continue
-            try:
-                st = {"online": True, **await self.c.act.status()}
-            except DeviceError:
-                st = {"online": False}
-            if st["online"]:
-                self._store_status(st)
+            st = await self._status(max_age=0.1) or {"online": False}
+            if st["online"] and not fast:
                 await self._sync_config(st)
             sig, now = self._signature(st), time.monotonic()
             if sig != last_sig or now - last_pub > 5.0:

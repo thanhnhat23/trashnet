@@ -20,7 +20,7 @@ async def health(request: Request):
             "reference": c.ref.ready}
 
 
-BUILD = "2026-11-21 · cân + khởi động nhanh"
+BUILD = "2026-12-26 · Studio VI/EN"
 
 
 @router.get("/info")
@@ -43,7 +43,9 @@ async def events(request: Request, once: bool = False):
     async def gen():
         try:
             yield sse_format({"type": "hello", "data": {
-                "devices": c.registry.snapshot(), "state": c.orch.state, "auto": c.orch.auto, "model": c.model_info()}})
+                "devices": c.registry.snapshot(), "state": c.orch.state, "auto": c.orch.auto, "model": c.model_info(),
+                "result": c.orch.pending or c.orch.last,
+                "actuator": c.orch.act_status if time.monotonic() - c.orch.act_ts < 1.5 else None}})
             if once:
                 return
             while True:

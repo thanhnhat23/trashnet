@@ -99,6 +99,32 @@ def test_auto_waits_for_one_item_before_sorting(env):
         env.client.post("/sort/auto", json={"enabled": False})
 
 
+def test_battery_shadow_keeps_cell_and_skips_ambiguous_edges(env):
+    frame = np.full((240, 320, 3), 175, np.uint8)
+    det = Det(110, 15, 210, 215, 0.9, 1, "Battery")
+    box_of = env.container.orch._box_of
+    assert box_of(det, frame).as_list() == [110, 15, 210, 215]
+    cv2.rectangle(frame, (120, 20), (200, 170), (115, 115, 115), -1)
+    frame = cv2.GaussianBlur(frame, (41, 41), 10)
+    cv2.circle(frame, (160, 165), 40, (85, 40, 20), -1)
+    x1, y1, x2, y2 = box_of(det, frame).as_list()
+    assert x1 <= 120 and 105 < y1 <= 125 and x2 >= 200 and y2 >= 205
+    cv2.rectangle(frame, (120, 20), (200, 165), (85, 40, 20), -1)
+    assert box_of(det, frame).as_list() == [110, 15, 210, 215]
+
+
+def test_auto_ignores_soft_shadow_but_finds_smaller_item():
+    ref = vision.TrayReference()
+    base = np.full((600, 800, 3), 170, np.uint8)
+    ref.set(base)
+    shadow = base - np.clip((np.arange(800) - 440) * 0.4, 0, 60).astype(np.uint8)[None, :, None]
+    assert vision.find_object(shadow, ref, min_diff=8) is not None
+    assert vision.find_object(shadow, ref, min_diff=8, tray_only=True) is None
+    shadow[220:350, 250:380] = 70
+    box = vision.find_object(shadow, ref, min_diff=8, tray_only=True)
+    assert box is not None and box.x < 315 < box.x + box.w < 440
+
+
 def test_auto_ignores_rotated_rim_but_sorts_unknown_inside(env):
     import time
     st = env.devices.state
@@ -181,6 +207,39 @@ def test_auto_waits_for_hand_even_with_confident_paper(env):
         assert st.actions and st.actions[0]["bin"] == 1
     finally:
         env.client.post("/sort/auto", json={"enabled": False})
+
+
+def test_shadow_with_repeated_yolo_false_positive_cannot_rotate(env):
+    st, c = env.devices.state, env.container
+    base = np.full((240, 320, 3), 175, np.uint8)
+    c.ref.set(base)
+    shadow = base - np.clip((np.arange(320) - 170) * 0.55, 0, 55).astype(np.uint8)[None, :, None]
+    st.frame = lambda: shadow
+    c.detector = Detector(predict_fn=lambda rgb, conf: [(205, 50, 285, 180, .95, 0, "Paper")])
+    result = env.client.post("/sort/capture", json={}).json()
+    assert result["reason"] == "tray_obstructed"
+    assert not st.actions and not env.client.get("/history").json()["items"]
+
+
+def test_small_item_removed_after_vote_blocks_action(env, monkeypatch):
+    _use_detector(env)
+    item = np.full((240, 320, 3), 175, np.uint8)
+    empty = item.copy()
+    item[90:112, 120:142] = BLUE
+    assert not vision.tray_moving(item, empty)
+
+    async def grab(n, first):
+        return [item] * n
+
+    async def fresh(n):
+        return [empty]
+
+    orch = env.container.orch
+    monkeypatch.setattr(orch, "_grab", grab)
+    monkeypatch.setattr(orch, "_stream_frames", fresh)
+    result = env.client.post("/sort/capture", json={}).json()
+    assert result["reason"] == "tray_obstructed"
+    assert not env.devices.state.actions and orch.last is None
 
 
 def test_hand_returns_during_inference(env, monkeypatch):
@@ -354,8 +413,10 @@ def test_vote_and_best():
     assert vote_detections([None, None], [1, 1]) == (None, None)
 
 
-def test_rescan_finds_devices(env):
-    import time
+def test_rescan_finds_devices(env, monkeypatch):
+    # A physical board advertised on the LAN must not replace the fake camera.
+    from unittest.mock import AsyncMock
+    monkeypatch.setattr("services.rescan._resolve", AsyncMock(return_value=""))
     r = env.client.post("/devices/rescan?deep=false").json()["devices"]
     assert all(d["online"] for d in r)
     # stored URL points nowhere -> offline, then a manual fix + rescan brings it back

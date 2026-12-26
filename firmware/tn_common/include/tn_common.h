@@ -9,7 +9,7 @@
 typedef struct {
     const char *role;        /* "cam" | "actuator" */
     const char *role_upper;  /* "CAM" | "ACTUATOR" */
-    int reset_gpio;          /* hold 5 s to erase WiFi; -1 disables */
+    int reset_gpio;          /* hold 5 s then release for one-time Wi-Fi setup; -1 disables */
     /* Appends role-specific JSON members (no braces, leading comma included) to /status. */
     int (*status_extra)(char *buf, size_t n);
 } tn_cfg_t;

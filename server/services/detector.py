@@ -171,8 +171,8 @@ class Detector:
             log.error("detector load failed: %s", exc)
             return False
 
-    def _yolo_detect(self, rgb: np.ndarray, conf: float):
-        res = self._model.predict(source=rgb, imgsz=self.imgsz, conf=conf, iou=0.5, verbose=False)[0]
+    def _yolo_detect(self, bgr: np.ndarray, conf: float):
+        res = self._model.predict(source=bgr, imgsz=self.imgsz, conf=conf, iou=0.5, verbose=False)[0]
         rows = []
         for (x1, y1, x2, y2), c, k in zip(res.boxes.xyxy.cpu().numpy(), res.boxes.conf.cpu().numpy(),
                                           res.boxes.cls.cpu().numpy()):
@@ -186,7 +186,10 @@ class Detector:
             raise RuntimeError("detector not loaded")
         h, w = frame_bgr.shape[:2]
         t0 = time.perf_counter()
-        rows = self._fn(np.ascontiguousarray(frame_bgr[:, :, ::-1]), self.conf if conf is None else conf)
+        # Ultralytics accepts OpenCV BGR arrays and converts to RGB internally.
+        # Injected predictors retain their original RGB contract.
+        pixels = frame_bgr if self._model is not None else frame_bgr[:, :, ::-1]
+        rows = self._fn(np.ascontiguousarray(pixels), self.conf if conf is None else conf)
         self.last_ms = (time.perf_counter() - t0) * 1000.0
         self.avg_ms = self.last_ms if not self.calls else 0.8 * self.avg_ms + 0.2 * self.last_ms
         self.calls += 1

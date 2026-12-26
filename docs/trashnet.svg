@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96" role="img" aria-label="TrashNet">
+  <rect width="96" height="96" rx="18" fill="#0f766e"/>
+  <g transform="translate(12 12) scale(3)" stroke="white" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <rect x="3" y="3" width="7" height="7" rx="1.5"/>
+    <rect x="14" y="3" width="7" height="7" rx="1.5"/>
+    <rect x="3" y="14" width="7" height="7" rx="1.5"/>
+    <path d="M14 17.5h7M17.5 14v7"/>
+  </g>
+</svg>

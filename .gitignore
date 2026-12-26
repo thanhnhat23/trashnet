@@ -80,6 +80,7 @@ node_modules/
 .pytest_cache/
 
 firmware/*/build/
+firmware/tn_common/wifi_pair_key.h
 firmware/*/sdkconfig
 firmware/*/sdkconfig.old
 firmware/*/dependencies.lock

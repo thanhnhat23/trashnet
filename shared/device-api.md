@@ -9,14 +9,16 @@ All responses are JSON unless noted. Auth: if the device has a key stored
 
 | Method | Detail |
 |---|---|
-| mDNS | Hostname `trashnet-cam.local` / `trashnet-act.local`; service `_trashnet._tcp`, TXT `role=cam\|actuator`, `id=<mac>`, `fw=<ver>`, `api=1` |
-| UDP | Broadcast to `255.255.255.255:5005` every 30 s: `TRASHNET:<CAM\|ACTUATOR>:http://<ip>` |
+| mDNS | Hostname `trashnet-cam.local` / `trashnet-actuator.local`; service `_trashnet._tcp`, TXT `role=cam\|actuator`, `id=<mac>`, `fw=<ver>`, `api=1` |
+| UDP | Broadcast to `255.255.255.255:5005` at IP acquisition and every 10 s: `TRASHNET:<CAM\|ACTUATOR>:http://<ip>` |
 | Heartbeat | `POST <server>/api/v1/devices/heartbeat` every 15 s: `{role,id,ip,fw,rssi,uptime,heap,state}` |
 
-## Provisioning (SoftAP `TrashNet-CAM-XXXX` / `TrashNet-ACT-XXXX`, IP `192.168.4.1`)
+## Provisioning (SoftAP `TrashNet-CAM-XXXX` / `TrashNet-ACTUATOR-XXXX`, IP `192.168.4.1`)
 
-`POST /wifi` body `{"ssid":"..","pass":"..","key":"<optional device key>"}` → `{"ok":true,"id":"<mac>"}`, device reboots into STA mode.
-Hold BOOT 5 s to erase WiFi credentials and return to provisioning.
+`POST /wifi` body `{"ssid":"..","pass":"..","key":"<optional device key>","sync":true}` → `{"ok":true,"id":"<mac>"}`, device reboots into STA mode.
+On the idle actuator, hold BOOT for 5 seconds and release to reopen setup once. Saved credentials remain in NVS.
+Sharing defaults to enabled on the actuator. Set `sync` to false to opt out. Build both boards with the same private pairing key.
+`camera_sync` in actuator status is `idle`, `unconfirmed` or `saved`. A saved acknowledgement confirms persistence only. Check camera connectivity separately.
 
 ## ESP32-CAM
 
@@ -97,17 +99,17 @@ and the way back is always the reverse of the way out; the cable is never wound.
 
 | Bin | Job |
 |---|---|
-| 1 | `dump` -> `measure` (no turn, no lid, no scale) |
-| 2 (scale bin) | `rotate` +90 -> settle -> `dump` -> wait 600 ms -> `weigh` -> `measure` -> `rotate` back (opposite direction) |
+| 1 | `dump` (no turn, no lid, no scale) |
+| 2 (scale bin) | `preweigh` -> `rotate` +90 -> settle -> `dump` -> wait 600 ms -> `weigh` -> `rotate` back (opposite direction) |
 | 3 (lid bin) | `rotate` -90 -> `lid_open` -> settle -> `dump` -> `lid_close` -> `measure` -> `rotate` back |
-| 4 | `rotate` 180 -> settle -> `dump` -> `measure` -> `rotate` back |
+| 4 | `rotate` 180 -> settle -> `dump` -> `rotate` back |
 
 The lid bin (`lid_bin`, default 3) and the scale bin (`scale_bin`, default 2) are calibration values. Weight = stable reading after the dump minus the stable
 reading before the job (`last_item_g`, matched to the job by `last_item_job`; `null` = could not be weighed, never a guess).
 HX711 wiring: VCC -> 3V3, GND -> GND, DT -> GPIO32, SCK -> GPIO33. `weight_g` is `null` when `scale_ok` is false. A bin also counts as full
 when `weight_g >= scale_full_g` (release at 200 g below).
 
-`step` in `/status` shows the current phase. Every motion (sort, rotate, jog, servo tests, auto lid) is a job in one queue, so `/status` always answers and jobs never overlap.
+`step` in `/status` shows the current phase. Every motion (sort, rotate, jog, servo tests, auto lid) is a job in one queue, so motion runs separately from HTTP status polling.
 CB1 `full[n]` = distance <= `full_cm` (default 3 cm); CB2 sits on the fixed lid of the lid bin and opens it (tray position does not matter) when distance <= `lid_cm` (default 3 cm).
 `needs_home` turns true after 20 sorts (open-loop drift). `tray_lost` turns true when power dropped during a move: sort/rotate answer `409 {"error":"needs_home"}` until
 the tray is jogged to bin 1 and `POST /home/set` is called.

@@ -1,159 +1,271 @@
-<div align="center">
+<p align="center"><img src="docs/trashnet.svg" width="84" height="84" alt="TrashNet logo"></p>
+<h1 align="center">TrashNet</h1>
+<p align="center">A tabletop waste sorter for students and research teams building and testing automated waste separation at the point of disposal.</p>
+<p align="center"><a href="#try-studio">Quick start</a> · <a href="#how-the-ai-decides">AI</a> · <a href="#wi-fi">Wi-Fi</a> · <a href="#dataset-and-results">Measurements</a> · <a href="#verification">Tests</a> · <a href="README.vi.md">Tiếng Việt</a></p>
 
-# TrashNet — Smart Waste Sorting System Technical Specification
+## What problem does TrashNet solve?
 
-**Automated 4-bin waste sorting system powered by `YOLO11s` (6-class) · `ESP32-CAM OV2640` · `ESP32 Actuator` · `FastAPI Studio` · `Flutter`**
+At a sorting station, people have to identify each item and choose the right bin. Once different materials land in the same bin, someone has to separate them again. TrashNet automates that first decision and the physical drop. A person places one item on the tray, and the machine identifies it and tips it into one of four bins.
 
-![Python](https://img.shields.io/badge/Python-3.13%20%7C%20FastAPI-0F766E?style=flat-square)
-![YOLO11s](https://img.shields.io/badge/YOLO11s-6%20classes-1E293B?style=flat-square)
-![ESP-IDF](https://img.shields.io/badge/Firmware-ESP--IDF%20v5.4.4-0F766E?style=flat-square)
-![WCAG](https://img.shields.io/badge/Web%20UI-WCAG%202.2%20AA%20%7C%20GZip-1E293B?style=flat-square)
-![License](https://img.shields.io/badge/License-MIT-64748B?style=flat-square)
+For teams testing the prototype, a second question matters. When an item goes to the wrong bin, did the model misidentify it, did the software choose the wrong destination, or did the mechanism fail to follow the command? TrashNet shows the photo, prediction, selected bin and actuator status so the team can investigate each step.
 
-</div>
+| Distinct images | Waste classes | Physical bins | mAP50 on 98 camera images | Software tests |
+|---:|---:|---:|---:|---:|
+| 5,528 | 6 | 4 | 95.55% | 101/101 passed |
 
----
+## How the system works
 
-## 1. System Specification Summary
+In the standard setup, an **ESP32-CAM** sends images to a local **FastAPI** server. **YOLO** recognizes six classes of waste. The server maps them to four physical bins, checks that the item is still present and sends a job to a second **ESP32**. That board drives the turntable, tipping mechanism and lid, then reports its status and sensor readings.
 
-| Specification | Value / Details |
+![Camera and actuator exchange images and job updates with the local server while Studio subscribes to results](docs/system.svg)
+
+## What you can do with TrashNet
+
+- **Run the sorter.** Start a single cycle or enable automatic sorting. Follow the camera feed and see when the system holds an item for review.
+- **Monitor the hardware.** Check connectivity, calibrate the servos and track the weight in bin 2 and the fill level in bin 3.
+- **Review results.** Compare predictions with photos, inspect daily counts and export records for analysis.
+- **Improve the model.** Capture and label images in [Collector](server/collect_app.py), review uncertain samples and [retrain the detector](run_train.bat).
+
+## TrashNet Studio
+
+The bilingual web dashboard brings these controls and results together. The repository also includes a [Flutter client](mobile/lib) with server-connected and standalone code paths.
+
+![TrashNet Studio showing a detected battery, four bin scores, the actuator result and live sensor readings](docs/studio-live.png)
+
+| In Studio | What you can do |
 |---|---|
-| **Classification Pipeline** | **6 YOLO classes** (`Battery`, `Electronic`, `Mask`, `Metal`, `Paper`, `Plastic`) → mapped to **4 physical bins** |
-| **Detection Model** | `YOLO11s` (`server/models/trashnet-det.pt`, `imgsz=640`, 9.42M parameters, 21.4 GFLOPs) |
-| **Inference Latency (GPU)** | **`4.7 ms/frame`** (RTX 3050 Laptop 6 GB, FP16 AMP) · end-to-end capture & sort decision **`~0.4 – 0.8 s`** |
-| **Unified Dataset** | Single root `data/dataset/`: **6,000 base images** (`5,100 train` / `900 val`, balanced 1,000/class) + **430 real ESP32-CAM images** |
-| **IoT Hardware Nodes** | 1× `ESP32-CAM` (OV2640, SVGA `800×600`, MJPEG `:81` + HTTP `:80`) + 1× `ESP32 DevKit` (3 Servos, 2× HC-SR04, HX711 5 kg, I2C LCD 16×2, 2 LEDs) |
-| **Discovery & Provisioning** | Zero-config: **mDNS (`_trashnet._tcp`) + UDP Beacon (`:5005`) + HTTP Heartbeat (15 s)** + **All-channel ESP-NOW Wi-Fi sync (`ch 1..13`)** |
-| **Web Studio UI** | `FastAPI` + Vanilla ES Modules (Light-first 2-color `#0F766E` / `#1E293B`, 100% inline SVG, GZip `-61%` to `-85.5%`, **WCAG 2.2 AA** compliant) |
-| **Mobile Companion** | Flutter (`mobile/`): LAN server control or standalone on-device mode |
+| Live | Watch the camera, save an empty tray reference, sort once or run automatically. Use separate manual controls for alignment. |
+| History | Inspect the original photo, predicted class, score and destination. Filter, open a larger image or export CSV. |
+| Statistics | Compare class counts, daily activity, measured weight and estimated value at your configured price. |
+| Devices | Reconnect a board, adjust servo travel, set home, tare the scale and restore calibration. |
+| Settings | Tune capture quality, detection thresholds and review sampling. Switch between English and Vietnamese from the header. |
 
----
+![History grid with classified photos of a battery, circuit board, metal, mask, plastic and paper](docs/studio-history.png)
 
-## 2. Use Case & End-to-End IoT Workflow
+*The detector identified these six items from saved photos. The camera feed, scale readings and motor response are simulated.*
 
-### 2.1. System Use Case Diagram
+## Try Studio
 
-<p align="center">
-  <img src="docs/iot_usecase_diagram.png" alt="TrashNet IoT System Use Case Diagram" width="100%">
-</p>
+On Windows, install Python with pip and run the following from the repository root. The launcher creates `server/.venv` and installs [the server dependencies](server/requirements.txt).
 
-### 2.2. Real-Time Operational Workflow
-
-<p align="center">
-  <img src="docs/iot_workflow_diagram.png" alt="TrashNet IoT Operational Workflow Diagram" width="100%">
-</p>
-
----
-
-## 3. AI Classification Specification (6 YOLO Classes → 4 Physical Bins)
-
-### 3.1. Class-to-Bin Mapping & Sensor Assignment
-
-| YOLO ID | Raw Class | Bin ID (`shared/labels.json`) | Physical Bin | Tray Angle | Dedicated Bin Sensors |
-|:---:|---|---|---|---:|---|
-| `4` | **Paper** | `paper` | **Bin 1 · Paper** | `0°` (Home) | — |
-| `0` | **Battery** | `ewaste` | **Bin 2 · Battery & Electronic** | `+90°` (Right) | 5 kg Load Cell + HX711 (weight measurement & value calculation) |
-| `1` | **Electronic** | `ewaste` | **Bin 2 · Battery & Electronic** | `+90°` (Right) | 5 kg Load Cell + HX711 (full flag at `≥ 4,000 g`) |
-| `2` | **Mask** | `other` | **Bin 3 · Other** | `−90°` (Left) | CB1 fill sensor + CB2 automatic lid |
-| `3` | **Metal** | `other` | **Bin 3 · Other** | `−90°` (Left) | CB1 fill sensor + CB2 automatic lid |
-| `5` | **Plastic** | `plastic` | **Bin 4 · Plastic** | `+180°` (Back) | — |
-
-> Paper, Battery/Electronic and Plastic require a majority of frames supporting their bin and confidence at or above `det_tau` (at least 3 of 5 frames). The default decision thresholds are 0.20 for Paper and Battery and 0.35 for Electronic and Plastic. Adjust each class in **Cài đặt → Ngưỡng theo lớp** or select **Theo chung** to follow the global threshold. Detection starts at 0.20. A single unrecognized item goes to bin 3. Capture an empty-tray reference so the camera can detect items missed by YOLO. An empty tray or multiple items do not trigger sorting.
-
-### 3.2. Dataset Architecture & Anti-Overfitting Training Pipeline
-
-The six classes in `shared/detect_classes.json` use IDs 0–5. The base split has 5,100 training and 900 validation images. The camera split has 330 training and 100 validation images. Keep the reviewed labels even when a camera filename uses an older category.
-
-Run `run_train.bat` to prepare both stages, train, evaluate and deploy. The previous checkpoint provides initial weights. Use the new evaluation reports for six-class metrics.
-
----
-
-## 4. Hardware & Electrical Specification
-
-### 4.1. Circuit Wiring Diagram
-
-<p align="center">
-  <img src="docs/iot_circuit_diagram.svg" alt="ESP32 Actuator Circuit Diagram" width="100%">
-</p>
-
-### 4.2. GPIO Pinout & Electrical Constraints (`ESP32 Actuator`)
-
-| Component | ESP32 GPIO | Power / Bus | Technical Specification & Constraints |
-|---|---|---|---|
-| **Tray Rotation Servo (MG996R 360°)** | `GPIO 26` | Dedicated 5–6 V (`≥ 3 A`), common GND | Neutral pulse `1500 µs`, drive `Δ = ±250 µs`; bounded to `±180°` and always reverses back to Home to prevent wire twisting |
-| **Dump Arm Servo (MG995 180°)** | `GPIO 25` | Shared 5–6 V servo rail | Rest `4°` → Dump `87°` (`fwd 600 ms`, `hold 1500 ms`, `rev 600 ms`) |
-| **Bin 3 Lid Servo** | `GPIO 27` | Shared 5–6 V servo rail | Closed `10°` / Open `0°`; auto-opens when CB2 detects a hand `≤ 3.0 cm` |
-| **Ultrasonic CB1 (Bin 3 Full)** | `TRIG 19` / `ECHO 35` | 5 V + **1kΩ / 2kΩ voltage divider** to 3.3 V | Mounted under Bin 3 lid; flags full when `≤ 3.0 cm` or blind-zone (`< 2 cm`) across 2 consecutive readings (`~0.6 s`) |
-| **Ultrasonic CB2 (Hands-Free Lid)** | `TRIG 21` / `ECHO 34` | 5 V + **1kΩ / 2kΩ voltage divider** to 3.3 V | Polled every `~0.3 s`; keeps lid open `lid_hold_ms = 2500 ms`, quiet window `lid_quiet_ms = 800 ms` after any sort job |
-| **5 kg Load Cell + HX711 (Bin 2)** | `DT 32` / `SCK 33` | 3.3 V, GND | Measures Bin 2 item mass (`scale_min_item_g = 2 g`), triggers full at `≥ 4,000 g` (clears below `3,900 g`) |
-| **LCD 16×2 I2C (PCF8574)** | `SDA 23` / `SCL 22` | 5 V (from VIN/USB), addr `0x27` / `0x3F` | Row 1: `Welcome` or target bin; Row 2 fixed: `Can nang: <g> g` |
-| **Green Status LED (OK)** | `GPIO 13` | `220–330 Ω` series resistor → GND | Solid when Bin 3 is ready; blinks before first valid CB1 reading |
-| **Red Status LED (Full / Error)** | `GPIO 12` | `220–330 Ω` series resistor → GND | **Strapping pin:** cathode must go to GND (never pull high at boot); blinks on tray position loss (`needs_home`) |
-
-### 4.3. `ESP32-CAM` & ESP-NOW Wi-Fi Synchronization
-
-- **Image Sensor:** `OV2640`, default `SVGA (800×600)`, `quality=10`, running dual isolated HTTP servers: control API on port `:80` (`/status`, `/capture`, `/flash`, `/cam`) and MJPEG live stream on port `:81` (`/stream`) so captures never stall streaming.
-- **Flash Policy:** Automatic flash blink on `/capture` is disabled; LED flash toggles strictly via explicit `/flash?on=1|0` control.
-- **One-Tap Wi-Fi Provisioning (`firmware/tn_common/`):** Unconfigured boards broadcast SoftAP `TrashNet-ACT-XXXX` / `TrashNet-CAM-XXXX` (`192.168.4.1`) with a minimal captive portal. Submitting Wi-Fi credentials on one board automatically broadcasts an encrypted-format **ESP-NOW (`TNWIFI1`)** packet across all channels (`ch 1..13`) to provision the sibling board simultaneously.
-
----
-
-## 5. Web Studio, Performance & Accessibility Specification
-
-Both web interfaces share the **TrashNet Studio** design system (Light-first `#F6F7F9` / `#FFFFFF`, 2-color brand palette **Eco Teal `#0F766E`** + **Slate Navy `#1E293B`**, sharp `xs/sm` radii `3px–6px`, 100% inline SVG icons with zero emojis, synced Dark/Light toggle via `localStorage`):
-
-| Application | Port | Capabilities |
-|---|---|---|
-| **TrashNet Smart Sorter** (`run_server.bat`) | `:8000` | 5 views: **Live** (MJPEG viewfinder + AI verdict + manual 4-bin/lid/dump remote), **History** (Card Grid + Table + Lightbox + CSV export), **Stats** (Bar/Donut charts + weight/value totals), **Devices** (servo calibration, bin trim, HX711 tare/cal, config backup/restore), **Settings** |
-| **TrashNet Dataset Collector** (`run_collect.bat`) | `:8010` | 6-class dataset capture studio: auto-discovers ESP32-CAM IP, one-key capture (`Space`), YOLO auto-box & prediction, interactive 8-handle Canvas editor + 1-click **X-AnyLabeling (`X`)** round-trip sync, searchable **Raw Gallery** by class |
-
-### Verified Performance (`/webperf`) & Accessibility (`/a11y`) Benchmarks
-
-| Metric | Measured Result |
-|---|---|
-| **Stream-Safe GZip (`SafeGZipMiddleware`)** | `base.css`: `32.1 KB → 6.4 KB (-80.0%)` · `/api/v1/history`: `37.3 KB → 5.4 KB (-85.5%)` · `history.js`: `10.6 KB → 3.4 KB (-68.1%)` · bypasses `/api/v1/events` (SSE) & `/api/v1/camera/stream` (MJPEG) |
-| **LAN & Render Optimization** | Eliminated 1 Hz SSE refetch thrashing on History view (`100%` reduction in idle queries); non-blocking Google Fonts (instant First Paint on offline LAN); `loading="lazy" decoding="async"` with explicit image dimensions (`CLS = 0`) |
-| **WCAG 2.2 AA Compliance** | **12/12 Light & Dark text/surface pairs pass `≥ 4.5:1`** (`min 4.83:1`, `max 17.65:1`); keyboard `skip-link`, `aria-current="page"`, `aria-pressed`, `role="status"` / `aria-live`, accessible `role="dialog"` Lightbox with focus restoration |
-
----
-
-## 6. Repository Layout & Quick Start
-
-```text
-trashnet/
-├── server/                 # FastAPI backend (:8000), collect_app.py (:8010), vanilla ES module web UI
-│   ├── models/             # trashnet-det.pt (YOLO11s 6-class) + det_metrics.json
-│   └── web/                # TrashNet Studio frontend (no build step required)
-├── firmware/               # ESP-IDF v5.4.4 firmware (cam/, actuator/, tn_common/)
-├── ml/                     # Active Learning (active_learning_7cls.py), degrade_detect.py, train_detect.py, eval_detect7.py
-├── data/dataset/           # Unified dataset (raw/ 430 ESP32-CAM photos, labeled/, base/data.yaml)
-├── mobile/                 # Flutter mobile app (Android/iOS)
-├── docs/                   # Use Case, IoT Workflow, and Circuit Wiring diagrams (.png/.svg)
-└── shared/                 # labels.json (4-bin schema), device-api.md (HTTP/UDP/mDNS contract)
+```powershell
+.\run_server.bat
 ```
 
-### Quick Start Commands (Windows)
+Open [Studio](http://localhost:8000) on a trusted LAN. Select **EN** in the header. **VI** switches back to Vietnamese. The browser remembers your choice. Save pending form edits first because switching reloads the current view.
 
-```bat
-:: 1. Start the main TrashNet Sorter Server (http://localhost:8000)
-.\run_server.bat
+For a bench session without boards, start the simulator in a second terminal and paste its two printed addresses into **Devices → Enter address manually**.
 
-:: 2. Start the Dataset Collector Studio (http://localhost:8010)
-.\run_collect.bat
+```powershell
+.\server\.venv\Scripts\python.exe scripts\fake_devices.py
+```
 
-:: 3. Flash ESP32-CAM / ESP32 Actuator firmware
+The simulator exercises the device API. For real detections on repository photos, use the [detector replay](#dataset-and-results). For data collection, start `.\run_collect.bat` and open [Collector](http://localhost:8010). Review proposed boxes and correct the class and boundaries before training with `.\run_train.bat`. Keep the previous checkpoint for comparison.
+
+## How the AI decides
+
+The ESP32-CAM provides JPEG captures and an MJPEG stream. The PC runs [YOLO](server/services/detector.py) with [the bundled weights](server/models/trashnet-det.pt). The [orchestrator](server/services/orchestrator.py) combines evidence across frames and checks the actuator before dispatch.
+
+```mermaid
+flowchart TD
+    A[Auto observes an item twice or user selects Capture] --> B[Capture a burst and check sharpness]
+    B --> C[Detect objects and compare with tray background]
+    C -->|Empty or multiple items| H[Hold tray]
+    C -->|One item| D[Vote by destination]
+    D --> E{Actuator ready and bin available?}
+    E -->|No| H
+    E -->|Yes| F{Fresh frame confirms one stable item?}
+    F -->|No| H
+    F -->|Yes| G[Send one sort command]
+    G -->|Explicit busy response| E
+    G -->|Accepted| J[Track matching job ID]
+    G -->|Ambiguous response| K[Report failure without repeating motion]
+```
+
+1. **Find the item.** Automatic mode polls every 3 seconds by default and needs two consecutive positive checks. The default burst uses five images. Blurry captures can be retried. With a saved empty tray, the server can look for foreground changes and retry detection on a smaller region.
+2. **Separate the object from its shadow.** [Vision processing](server/services/vision.py) checks edges in changed regions and can tighten an elongated battery box around a compact outline. Soft shadows, reflective surfaces and low-contrast objects remain difficult. Recapture the empty tray after moving the camera or changing lighting.
+3. **Choose a destination.** A dedicated bin needs a majority of qualifying votes, normally three of five. Battery and Electronic votes combine. A confirmed item with insufficient agreement can go to Other. An old record with zero confidence is shown as unidentified.
+4. **Check again.** Before dispatch, including after a busy response, the server checks for motion, a hand, missing or multiple objects, and overlap with the previous location. A saved background adds a separate foreground check. Direct manual motor controls bypass image classification. Keep hands clear of moving parts.
+
+| Bin | YOLO classes | Actuator sequence |
+|---|---|---|
+| 1 | Paper | Tip at home |
+| 2 | Battery, Electronic | Read baseline, rotate, tip, settle, measure the change with HX711 and return |
+| 3 | Mask, Metal, other confirmed items | Rotate, open lid, tip, close, measure fill with CB1 and return. CB2 senses hands at the lid. |
+| 4 | Plastic | Rotate half a turn, tip and return |
+
+The [bin definitions](shared/labels.json) describe this prototype's mechanical layout. Adapt the routing to your collection rules.
+
+## Wi-Fi
+
+Build the [camera](firmware/cam/README.md) and [actuator](firmware/actuator/README.md) from the same checkout. The first build generates a private `firmware/tn_common/wifi_pair_key.h`. Keep it and both binaries private. Use a separate key per installation. Changing the key requires rebuilding and flashing both boards.
+
+With ESP-IDF configured, adjust the paths in [idf_env.bat](firmware/idf_env.bat) and replace these example serial ports.
+
+```powershell
 .\firmware\flash.bat cam COM6
 .\firmware\flash.bat actuator COM7
-
-:: 4. Run 2-stage anti-overfit retraining & deploy to server/models/trashnet-det.pt
-.\run_retrain.bat
 ```
 
-- Full device HTTP/UDP/mDNS API contract: [`shared/device-api.md`](shared/device-api.md).
-- Hardware simulation without physical boards: `.\run_fake_devices.bat` or open `firmware/actuator/diagram.json` in Wokwi.
+On a fresh actuator, join `TrashNet-ACTUATOR-XXXX` and open http://192.168.4.1. Enter the 2.4 GHz Wi-Fi credentials once, leave camera sharing enabled and save. Use this open setup hotspot only in a trusted environment. A configured board normally joins the router directly. To reopen setup, hold BOOT on the idle running actuator for five seconds and release. A clean flash erases stored credentials.
 
----
+```mermaid
+sequenceDiagram
+    participant C as ESP32-CAM
+    participant A as Actuator
+    participant W as Router
+    alt Camera starts first
+        C->>C: Listen even during setup
+        A->>C: Offer saved network at boot
+        C->>A: Challenge
+    else Actuator starts first
+        A->>W: Join saved network
+        C->>A: Request on startup across channels
+    end
+    A->>C: Encrypted Wi-Fi settings via ESP-NOW
+    C->>A: Acknowledge saved or matching settings
+    C->>W: Join directly
+```
 
-## 7. License
+Both power orders are supported by the [firmware](firmware/tn_common/wifi_sync.c). The camera makes up to two passes across channels 1–13. A matching configuration avoids a flash write and reboot. Each board keeps its own API key and server settings. **Camera saved Wi-Fi settings** confirms storage. Check the Cam indicator separately for connectivity. If the exchange is missed, restart the camera with the actuator online. For independent setup, turn sharing off and use `TrashNet-CAM-XXXX`.
 
-Released under the [MIT License](LICENSE). Built upon [garythung/trashnet](https://github.com/garythung/trashnet). Third-party components retain their respective licenses: [Ultralytics YOLO](https://github.com/ultralytics/ultralytics) (AGPL-3.0), ESP-IDF (Apache-2.0), Flutter (BSD-3-Clause).
+<details>
+<summary>Actuator wiring and first calibration</summary>
+
+![ESP32 actuator circuit including servos, ultrasonic sensors, HX711 and display](docs/iot_circuit_diagram.svg)
+
+| Connection | ESP32 GPIO |
+|---|---|
+| Rotation, dump, lid servos | 26, 25, 27 |
+| CB1 trigger / echo | 19 / 35 |
+| CB2 trigger / echo | 21 / 34 |
+| HX711 data / clock | 32 / 33 |
+| LCD SDA / SCL | 23 / 22 |
+| Green / red LEDs | 13 / 12 |
+
+Use a separate servo supply with common ground and level-shift the ultrasonic echoes for 3.3 V inputs. Align bin 1, select **Set home** and calibrate rotation in both directions. Tare the empty bin 2 platform before calibrating with a known mass.
+</details>
+
+## Why can a cycle appear to pause?
+
+The [actuator](firmware/actuator/main/actuator.c) queues motion. The server tracks the job ID returned by `POST /action` through `GET /status`. Studio receives server-sent events separately from video. Reloading the page during a job restores the pending result.
+
+| Observation | Check first |
+|---|---|
+| Bin 2 pauses while status still updates | The scale may wait up to 1.5 s for a baseline, settle for 600 ms after tipping, then wait up to 3 s for a reading. These are firmware limits. |
+| Actuator stops answering while Server stays green | Compare job ID, uptime, reset reason and RSSI before and after the gap. A reboot during servo travel warrants checking the supply. |
+| Server drops while the board still responds | Check the browser event connection and server logs. Inference runs off the event loop and overlapping actuator polls are serialized. |
+| Only video freezes | Check the camera stream on port 81 separately from control on port 80. |
+
+The original intermittent pause has no synchronized board and server trace. These checks distinguish likely causes without assigning a hardware or network fault prematurely. See the [device API](shared/device-api.md).
+
+## Dataset and results
+
+### Dataset size
+
+The local training and validation lists contain **5,528 distinct images**. Stage 2 draws from stage 1. Both stages give the 330 camera images extra weight by listing them twice. Box counts below use each image once.
+
+| Split | Entries | Distinct images | Labeled boxes |
+|---|---:|---:|---:|
+| Training stage 1 | 4860 | 4530 | 4922 |
+| Training stage 2 | 1883 | 1553 | 1767 |
+| Camera validation | 98 | 98 | 98 |
+| Mixed validation | 998 | 998 | 1064 |
+
+Mixed validation combines 900 images from the base dataset with the 98 camera images. No training image had the same SHA-256 hash as a validation image. Different views of the same object may still appear in both sets.
+
+### Class distribution
+
+| Class | Training images | Validation images | Total |
+|---|---:|---:|---:|
+| Battery | 738 | 163 | 901 |
+| Electronic | 754 | 166 | 920 |
+| Mask | 732 | 158 | 890 |
+| Metal | 770 | 170 | 940 |
+| Paper | 776 | 172 | 948 |
+| Plastic | 760 | 170 | 930 |
+
+Each image counts once per class. One validation image contains two classes, so the totals add up to 5,529 across 5,528 distinct images.
+
+The original YOLO stage 1 plot shows labeled objects per class in the upper left. The other panels show how boxes vary in size and position. Training counts include repeated samples.
+
+![YOLO stage 1 class distribution and bounding box statistics](docs/stage1-labels.jpg)
+
+### Detection quality
+
+| Validation set | Images | Precision | Recall | mAP50 | mAP50–95 |
+|---|---:|---:|---:|---:|---:|
+| Camera | 98 | 94.20% | 87.26% | 95.55% | 75.52% |
+| Mixed | 998 | 94.79% | 94.48% | 96.54% | 82.75% |
+
+Precision measures how often a prediction is correct. Recall measures how many labeled objects the detector finds. mAP50 scores detections at 50% box overlap (IoU). mAP50–95 averages across stricter thresholds up to 95%. These scores describe the [deployed detector](server/models/trashnet-det.pt). Measuring successful physical drops requires a separate hardware test.
+
+### Confusion matrix
+
+This heatmap comes from the [archived YOLO training run](yolo_detect_new/results/results.csv). Read down each column to see how the model classified a given class. The background row shows missed objects. The background column shows unmatched predictions.
+
+![Normalized YOLO confusion matrix with true classes in columns and predicted classes in rows](yolo_detect_new/results/confusion_matrix_normalized.png)
+
+[View raw detection counts](yolo_detect_new/results/confusion_matrix.png)
+
+### Which items are hardest to recognize?
+
+We also ran the server on the [329 single-item photos included in this repository](data/dataset/labeled/images). The highest-scoring prediction had the right class in **310 photos**. Of those, **299** also met the 0.50 IoU requirement. The 30 photos that missed one or both requirements break down into 12 wrong classes, 11 correct classes with poorly aligned boxes and 7 missing detections. These photos may overlap training data, so use this replay to check the server’s behavior on known examples.
+
+| Class | Images | Correct class | Correct class and box | Both correct |
+|---|---:|---:|---:|---:|
+| Battery | 44 | 44 | 43 | 97.73% |
+| Electronic | 50 | 50 | 47 | 94.00% |
+| Mask | 40 | 36 | 36 | 90.00% |
+| Metal | 35 | 26 | 22 | 62.86% |
+| Paper | 100 | 100 | 100 | 100.00% |
+| Plastic | 60 | 54 | 51 | 85.00% |
+| **Total** | 329 | 310 | 299 | 90.88% |
+
+The detector mistook four masks for plastic and missed five of the 35 metal items. Metal also had the lowest share of predictions with both the correct class and a matching box.
+
+### Inference time
+
+| Per image | Time |
+|---|---:|
+| Median | 22.35 ms |
+| 95th percentile | 33.06 ms |
+
+These timings cover the detector call. A complete sorting cycle also includes image capture, network transfer, voting and motor travel.
+
+### Reproduce the results
+
+<details>
+<summary>Evaluation settings and commands</summary>
+
+The replay uses the tracked JPEGs, a confidence threshold of 0.20 and five warm-up calls. Validation uses Ultralytics at image size 640 with a confidence floor of 0.001 and NMS IoU of 0.70. The validation command requires the four local manifests generated by [dataset preparation](ml/degrade_detect.py) and their images and labels.
+
+```powershell
+.\server\.venv\Scripts\python.exe scripts\benchmark_detector.py
+.\server\.venv\Scripts\python.exe scripts\evaluate_splits.py
+```
+
+[Timing environment and predictions](docs/detector-replay.json) · [Split counts and validation metrics](docs/split-evaluation.json)
+
+</details>
+
+## Verification
+
+Run these checks before flashing. Install Playwright and its browser to include browser tests.
+
+```powershell
+.\server\.venv\Scripts\python.exe -m pip install playwright
+.\server\.venv\Scripts\python.exe -m playwright install chromium
+.\server\.venv\Scripts\python.exe -m pytest server/tests -q
+```
+
+On Linux or WSL with GCC, run `sh firmware/actuator/test/run_host_tests.sh`.
+
+| Check | Evidence |
+|---|---|
+| Python and browser tests | 101 passed. Tests with simulated devices cover missing items, shadows, invalid acknowledgements, interrupted polling, Collector discovery, page reload during motion and both Studio languages. |
+| Host C tests | Four programs passed for motion, scale, panel and pairing logic. |
+| Firmware | Both targets built with ESP-IDF 5.4.4. |
+| Physical bench | Pending. Test both boot orders, wrong pairing key, changed credentials, router loss, an upright battery with a shadow, removal during inference and servo travel under load. Record board and server timestamps together. |
+
+[MIT license](LICENSE)

@@ -1,0 +1,49 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1180" height="480" viewBox="0 0 1180 480" role="img" aria-labelledby="title desc">
+  <title id="title">How TrashNet routes one item</title>
+  <desc id="desc">The camera supplies images to a local server. The server chooses a bin and requests one job. The actuator returns status. The browser follows the server, and the boards use ESP-NOW during Wi-Fi setup.</desc>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5 0 10Z" fill="#0f766e"/></marker>
+    <style>
+      text{font-family:Arial,sans-serif;fill:#334155;font-size:18px}
+      .heading{font-size:24px;fill:#0f172a;font-weight:bold}
+      .tag{font-size:15px;letter-spacing:2px;fill:#0f766e;font-weight:bold}
+      .line{fill:none;stroke:#0f766e;stroke-width:3;marker-end:url(#arrow)}
+      .card{fill:white;stroke:#cbd5e1;stroke-width:1.5}
+      .mid{text-anchor:middle;font-size:16px;font-weight:bold}
+    </style>
+  </defs>
+  <rect width="1180" height="480" rx="18" fill="#f1f5f9"/>
+  <rect class="card" x="390" y="24" width="400" height="83" rx="12"/>
+  <text class="heading" x="590" y="60" text-anchor="middle">TrashNet Studio</text>
+  <text x="590" y="88" text-anchor="middle">Live view · History · Calibration</text>
+  <path class="line" d="M495 111V180M685 181V112"/>
+  <text class="mid" x="412" y="150">HTTP controls</text>
+  <text class="mid" x="790" y="150">SSE + live video</text>
+  <rect class="card" x="22" y="186" width="257" height="188" rx="12"/>
+  <text class="tag" x="44" y="220">01 / CAMERA</text>
+  <text class="heading" x="44" y="259">ESP32-CAM</text>
+  <text x="44" y="295">OV2640 sensor</text>
+  <text x="44" y="324">Stream or snapshot</text>
+  <text x="44" y="353">One tray in view</text>
+  <rect x="390" y="186" width="400" height="188" rx="12" fill="#0f766e"/>
+  <g style="fill:white">
+    <text class="tag" x="416" y="220" style="fill:#99f6e4">02 / LOCAL COMPUTER</text>
+    <text class="heading" x="416" y="259" style="fill:white">FastAPI + YOLO</text>
+    <text x="416" y="295" style="fill:white">Detect items and vote across frames</text>
+    <text x="416" y="324" style="fill:white">Check the bin and a fresh image</text>
+    <text x="416" y="353" style="fill:white">Track the job and store the result</text>
+  </g>
+  <rect class="card" x="901" y="186" width="257" height="188" rx="12"/>
+  <text class="tag" x="923" y="220">03 / ACTUATOR</text>
+  <text class="heading" x="923" y="259">ESP32</text>
+  <text x="923" y="295">Rotate · Tip · Return</text>
+  <text x="923" y="324">Load cell + lid sensors</text>
+  <text x="923" y="353">LCD + status LEDs</text>
+  <path class="line" d="M282 277H385M794 258H896M898 320H795"/>
+  <text x="334" y="262" class="mid">JPEG</text>
+  <text x="846" y="244" class="mid">/action</text>
+  <text x="846" y="306" class="mid">/status</text>
+  <path class="line" d="M150 378V430H1029V378" stroke-dasharray="6 6" marker-start="url(#arrow)"/>
+  <rect x="351" y="405" width="478" height="48" rx="24" fill="#ccfbf1"/>
+  <text x="590" y="436" class="mid">Wi-Fi setup only · ESP-NOW · Encrypted credentials</text>
+</svg>

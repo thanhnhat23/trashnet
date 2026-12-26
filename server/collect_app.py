@@ -101,8 +101,6 @@ class CollectorContainer:
                 try:
                     st = await self.cam.status()
                     self.flash_on = bool(st.get("flash", False))
-                    self.registry.mark_up("cam")
-                    self.hub.ensure_running()
                 except DeviceError:
                     pass
             await asyncio.sleep(3.0)
@@ -330,8 +328,8 @@ def create_collect_app(http_port: int = 8010, network: bool = True) -> FastAPI:
 
     @app.post("/api/rescan")
     async def api_rescan():
-        devs = await rescan(ct, deep=True)
-        return {"ok": True, "cam": devs.get("cam"), "cam_url": ct.registry.url("cam")}
+        await rescan(ct, deep=True)
+        return {"ok": True, "cam": ct.registry.describe("cam"), "cam_url": ct.registry.url("cam")}
 
     @app.post("/api/flash")
     async def api_flash(request: Request):

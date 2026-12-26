@@ -41,16 +41,25 @@ class _Base:
                                         headers=self.headers(), timeout=timeout)
         except httpx.HTTPError as exc:
             raise DeviceError(f"{self.role} unreachable: {exc.__class__.__name__}") from exc
-        self.registry.touch(self.role)   # it answered: keep it online
+        if path != "/status":
+            self.registry.touch(self.role)
         return r
+
+
+    async def status(self) -> dict:
+        r = await self.request("GET", "/status", timeout=2.5)
+        try:
+            status = r.json()
+        except ValueError as exc:
+            raise DeviceError(f"invalid {self.role} status ({r.status_code})") from exc
+        if r.status_code != 200 or not isinstance(status, dict) or status.get("role") != self.role:
+            raise DeviceError(f"unexpected {self.role} status ({r.status_code})")
+        self.registry.touch(self.role)
+        return status
 
 
 class CameraClient(_Base):
     role = "cam"
-
-    async def status(self) -> dict:
-        r = await self.request("GET", "/status", timeout=2.5)
-        return r.json()
 
     async def capture(self, res: str = "svga", q: int = 10, flash: bool = False, warmup: int = 0) -> bytes:
         params = {"res": res, "q": q}
@@ -70,8 +79,7 @@ class ActuatorClient(_Base):
     role = "actuator"
 
     async def status(self) -> dict:
-        r = await self.request("GET", "/status", timeout=2.5)
-        status = r.json()
+        status = await super().status()
         # Suppress HX711 zero drift only on the live total. The board still
         # computes before/after deltas and calibration from unmodified samples.
         grams = status.get("weight_g")
@@ -81,7 +89,13 @@ class ActuatorClient(_Base):
 
     async def action(self, bin_no: int, label: str, name: str = "") -> tuple[int, dict]:
         r = await self.request("POST", "/action", json_body={"bin": bin_no, "label": label, "name": name})
-        return r.status_code, r.json()
+        try:
+            data = r.json()
+        except ValueError as exc:
+            raise DeviceError("invalid actuator acknowledgement") from exc
+        if not isinstance(data, dict) or (r.status_code in (200, 202) and not data.get("job_id")):
+            raise DeviceError("missing actuator acknowledgement")
+        return r.status_code, data
 
     async def scale(self, action: str, body: Optional[dict] = None) -> tuple[int, dict]:
         """POST /scale/tare or /scale/cal; the firmware answers 409 busy/unstable or 400 no_signal."""

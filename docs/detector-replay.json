@@ -1,0 +1,162 @@
+{
+  "model_sha256": "e4d8321d401e546d721f9c0f474c5e727946e1ca169839adef83f46e57566d36",
+  "platform": "Windows",
+  "python": "3.13.14",
+  "torch": "2.14.1+cu130",
+  "ultralytics": "8.4.216",
+  "device": "cuda:0",
+  "gpu": "NVIDIA GeForce RTX 3050 6GB Laptop GPU",
+  "imgsz": 640,
+  "conf": 0.2,
+  "warmup": 5,
+  "tracked": 329,
+  "single_item": 329,
+  "no_detection": 7,
+  "matches": 299,
+  "classes": {
+    "Battery": {
+      "photos": 44,
+      "matches": 43
+    },
+    "Electronic": {
+      "photos": 50,
+      "matches": 47
+    },
+    "Mask": {
+      "photos": 40,
+      "matches": 36
+    },
+    "Metal": {
+      "photos": 35,
+      "matches": 22
+    },
+    "Paper": {
+      "photos": 100,
+      "matches": 100
+    },
+    "Plastic": {
+      "photos": 60,
+      "matches": 51
+    }
+  },
+  "top_class_confusion": {
+    "Battery": {
+      "Battery": 44,
+      "Electronic": 0,
+      "Mask": 0,
+      "Metal": 0,
+      "Paper": 0,
+      "Plastic": 0,
+      "no_box": 0
+    },
+    "Electronic": {
+      "Battery": 0,
+      "Electronic": 50,
+      "Mask": 0,
+      "Metal": 0,
+      "Paper": 0,
+      "Plastic": 0,
+      "no_box": 0
+    },
+    "Mask": {
+      "Battery": 0,
+      "Electronic": 0,
+      "Mask": 36,
+      "Metal": 0,
+      "Paper": 0,
+      "Plastic": 4,
+      "no_box": 0
+    },
+    "Metal": {
+      "Battery": 0,
+      "Electronic": 1,
+      "Mask": 0,
+      "Metal": 26,
+      "Paper": 0,
+      "Plastic": 3,
+      "no_box": 5
+    },
+    "Paper": {
+      "Battery": 0,
+      "Electronic": 0,
+      "Mask": 0,
+      "Metal": 0,
+      "Paper": 100,
+      "Plastic": 0,
+      "no_box": 0
+    },
+    "Plastic": {
+      "Battery": 0,
+      "Electronic": 1,
+      "Mask": 0,
+      "Metal": 3,
+      "Paper": 0,
+      "Plastic": 54,
+      "no_box": 2
+    }
+  },
+  "median_ms": 22.35,
+  "p95_ms": 33.06,
+  "highest_scoring_matches": {
+    "Battery": {
+      "photo": "data/dataset/labeled/images/esp_battery_0037.jpg",
+      "score": 0.8842,
+      "box": [
+        441,
+        171,
+        595,
+        466
+      ]
+    },
+    "Electronic": {
+      "photo": "data/dataset/labeled/images/esp_metal_0015.jpg",
+      "score": 0.9331,
+      "box": [
+        483,
+        287,
+        799,
+        598
+      ]
+    },
+    "Mask": {
+      "photo": "data/dataset/labeled/images/esp_mask_0001.jpg",
+      "score": 0.954,
+      "box": [
+        0,
+        0,
+        799,
+        600
+      ]
+    },
+    "Metal": {
+      "photo": "data/dataset/labeled/images/esp_metal_20261213_213616_873.jpg",
+      "score": 0.8844,
+      "box": [
+        146,
+        29,
+        699,
+        558
+      ]
+    },
+    "Paper": {
+      "photo": "data/dataset/labeled/images/esp_paper_0022.jpg",
+      "score": 0.9668,
+      "box": [
+        0,
+        0,
+        800,
+        600
+      ]
+    },
+    "Plastic": {
+      "photo": "data/dataset/labeled/images/esp_plastic_0031.jpg",
+      "score": 0.9306,
+      "box": [
+        0,
+        0,
+        800,
+        600
+      ]
+    }
+  }
+}
