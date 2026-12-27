@@ -11,7 +11,7 @@ For teams testing the prototype, a second question matters. When an item goes to
 
 | Distinct images | Waste classes | Physical bins | mAP50 on 98 camera images | Software tests |
 |---:|---:|---:|---:|---:|
-| 5,528 | 6 | 4 | 95.55% | 154/154 passed |
+| 5,528 | 6 | 4 | 95.55% | 157/157 passed |
 
 ## How the system works
 
@@ -30,19 +30,23 @@ In the standard setup, an **ESP32-CAM** sends images to a local **FastAPI** serv
 
 The bilingual web dashboard brings these controls and results together. The repository also includes a [Flutter client](mobile/lib) with server-connected and standalone code paths.
 
-![TrashNet Studio showing a detected battery, four bin scores, the actuator result and live sensor readings](docs/studio-live.png)
+![Studio detects a battery and shows the last item's 24 g alongside the 144 g currently in bin 2](docs/studio-live.png)
+
+**Last item** shows the change in weight during one completed sort. **Current bin value** uses the weight on the scale right now. In the example above, a 24 g battery adds 48 VND to bin 2. The bin now holds 144 g worth 288 VND at 2,000 VND/kg. Emptying it returns the live readings to 0 g and 0 VND. The previous weighings stay in Statistics.
 
 | In Studio | What you can do |
 |---|---|
-| Live | Watch the camera, save an empty tray reference, sort once or run automatically. Use separate manual controls for alignment. |
+| Live | Sort an item or enable Auto. Expand **AI details** to inspect class scores and timing. Check both distance sensors, the scale and the current bin value below **Capture empty tray**. |
 | History | Review photos, predictions and destinations for completed jobs. Filter, open a larger image or export CSV. |
-| Statistics | Compare class counts, daily activity, measured weight and estimated value at your configured price. |
-| Devices | Reconnect a board, adjust servo travel, set home, tare the scale and restore calibration. |
+| Statistics | Compare daily activity, class counts and cumulative weight and value. Each weighing retains the rate used when it was recorded. |
+| Devices | Set the price per kilogram, tare and calibrate the scale, reconnect a board, adjust servo travel or set Home. Saving a new price updates the current bin value. |
 | Settings | Tune capture quality, detection thresholds and review sampling. Switch between English and Vietnamese from the header. |
 
 ![History grid with classified photos of a battery, circuit board, metal, mask, plastic and paper](docs/studio-history.png)
 
-*The detector identified these six items from saved photos. The camera feed, scale readings and motor response are simulated.*
+*Studio processed six saved photos with the deployed detector. The camera stream, scale readings and actuator responses were simulated.*
+
+The scale sits under bin 2. Studio shows zero for negative readings and for live readings within 2 g of zero. A dash means the reading is unavailable. The display adjustment leaves the recorded weight of each item unchanged.
 
 ## Try Studio
 
@@ -288,7 +292,7 @@ On Linux or WSL with GCC, run `sh firmware/actuator/test/run_host_tests.sh`.
 
 | Check | Evidence |
 |---|---|
-| Python and browser tests | 154 passed. One voting test checks all 7,776 five-frame sequences from six input cases. Simulated devices cover rim drift, occlusion, missing items, shadows, dropped replies, job timeouts and history totals. Browser tests cover alignment warnings after reload, restarting Auto, frozen live updates, flash failures, brownout warnings, page reload during motion and both Studio languages. |
+| Python and browser tests | 157 passed. One voting test checks all 7,776 five-frame sequences from six input cases. Simulated devices cover rim drift, occlusion, dropped replies and job timeouts. Scale tests verify that removing items or changing rates leaves historical totals intact. Chrome checks both languages, sensor placement, long predictions, signal loss and recovery after reload. |
 | Host C tests | Four programs passed for motion, scale, panel and pairing logic. |
 | Firmware | Both targets built with ESP-IDF 5.4.4. |
 | Physical bench | Pending. Test both boot orders, wrong pairing key, changed credentials, router loss, an upright battery with a shadow, removal during inference and servo travel under load. Record board and server timestamps together. |

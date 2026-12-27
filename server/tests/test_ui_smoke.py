@@ -128,6 +128,97 @@ def test_silent_event_stream_requires_new_snapshot(env):
         browser.close()
 
 
+def test_live_bin_contents(env):
+    from playwright.sync_api import expect
+    st = env.devices.state
+    st.weight_g = 250
+    with sync_playwright() as p:
+        browser = p.chromium.launch(channel=os.environ.get("TN_BROWSER_CHANNEL"))
+        page = browser.new_page(viewport={"width": 1366, "height": 768})
+        page.goto(f"http://127.0.0.1:{env.port}/", wait_until="domcontentloaded")
+        sensors = page.locator(".sensors")
+        value = sensors.locator(".bin-value strong")
+        expect(value).to_have_text("500 đ")
+        expect(sensors).to_contain_text("250 g")
+        stage = page.locator(".stage").bounding_box()
+        assert sensors.bounding_box()["x"] >= stage["x"] + stage["width"]
+        controls = page.locator(".live-auto .panel").bounding_box()
+        assert sensors.bounding_box()["y"] >= controls["y"] + controls["height"]
+        assert abs(page.locator(".res-card").bounding_box()["y"] - stage["y"]) < 2
+        panel = sensors.bounding_box()
+        readings = sensors.locator(":scope > div:not(.bin-value)")
+        assert readings.count() == 3
+        assert len({r.bounding_box()["y"] for r in readings.all()}) == 1
+        assert abs(panel["y"] + panel["height"] - stage["y"] - stage["height"]) < 2
+        if SHOTS:
+            page.screenshot(path=f"{SHOTS}/bin.png")
+        env.container.orch.last = {
+            "label": "ewaste", "bin": 2, "confidence": .89, "item": "Electronic", "item_conf": .89,
+            "raw_scores": {"Electronic": .89, "Mask": .06, "Plastic": .04, "Paper": .01, "Battery": .05, "Metal": .03},
+            "scores": {"ewaste": .89, "paper": .01, "plastic": .04, "other": .06},
+            "timing": {"detect_ms": 25, "total_ms": 250}, "weighed": True, "weight_g": 250, "price_vnd": 500,
+            "dispatch": {"state": "done", "ms": 3050},
+        }
+        page.reload(wait_until="domcontentloaded")
+        expect(page.locator(".disp.ok")).to_be_visible()
+        for width in (1366, 1100):
+            page.set_viewport_size({"width": width, "height": 768})
+            panel = sensors.bounding_box()
+            stage = page.locator(".stage").bounding_box()
+            assert abs(panel["y"] + panel["height"] - stage["y"] - stage["height"]) < 2
+            assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        if SHOTS:
+            page.screenshot(path=f"{SHOTS}/long-result.png")
+        page.locator(".ai-details summary").click()
+        expect(page.locator(".raw-chips")).to_be_visible()
+        assert sensors.bounding_box() == panel
+        env.client.patch("/settings", json={"values": {"price_per_kg": {"ewaste": 5000}}})
+        expect(value).to_have_text("1.250 đ")
+        st.weight_g = -27
+        expect(value).to_have_text("0 đ")
+        expect(sensors).to_contain_text("0 g")
+        expect(sensors).not_to_contain_text("-27")
+        page.click('#nav a[href="#/devices"]')
+        expect(page.locator(".scale-read .bin-value")).to_contain_text("0 đ")
+        expect(page.locator(".scale-read .mono")).to_have_text("0 g")
+        page.click('#nav a[href="#/live"]')
+        st.weight_g = 125
+        expect(value).to_have_text("625 đ")
+        st.weight_g = 0
+        expect(value).to_have_text("0 đ")
+        st.scale_ok = False
+        expect(value).to_have_text("—")
+        page.set_viewport_size({"width": 375, "height": 812})
+        assert len({r.bounding_box()["y"] for r in readings.all()}) == 1
+        controls = page.locator(".live-auto .panel").bounding_box()
+        assert sensors.bounding_box()["y"] >= controls["y"] + controls["height"]
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        browser.close()
+
+
+def test_english_live_weight_and_value(env):
+    from playwright.sync_api import expect
+    st = env.devices.state
+    st.weight_g = 1250
+    with sync_playwright() as p:
+        browser = p.chromium.launch(channel=os.environ.get("TN_BROWSER_CHANNEL"))
+        page = browser.new_page(viewport={"width": 375, "height": 812})
+        page.add_init_script("localStorage.setItem('tn_lang','en')")
+        page.goto(f"http://127.0.0.1:{env.port}/", wait_until="domcontentloaded")
+        panel = page.locator(".sensors")
+        value = panel.locator(".bin-value strong")
+        expect(panel).to_contain_text("Current bin value")
+        expect(value).to_have_text("2,500 VND")
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        st.weight_g = -100
+        expect(value).to_have_text("0 VND")
+        expect(panel).to_contain_text("0 g")
+        st.scale_ok = False
+        expect(value).to_have_text("—")
+        expect(panel).to_contain_text("Signal lost")
+        browser.close()
+
+
 def test_ui_flow(env):
     errors = []
     with sync_playwright() as p:
@@ -154,6 +245,10 @@ def test_ui_flow(env):
         page.reload(wait_until="domcontentloaded")
         page.wait_for_selector(".disp.ok", timeout=15000)
         assert "ngăn 1" in page.locator(".disp.ok").inner_text()
+        bounds = sensors.bounding_box()
+        assert bounds["y"] + bounds["height"] <= page.viewport_size["height"]
+        stage = page.locator(".stage").bounding_box()
+        assert abs(bounds["y"] + bounds["height"] - stage["y"] - stage["height"]) < 2
         assert len(env.devices.state.actions) == 1
         if SHOTS:
             page.screenshot(path=f"{SHOTS}/live.png")

@@ -67,6 +67,26 @@ def test_stats_totals(env):
     assert st["by_label_weight"]["ewaste"] == 300.0 and st["by_label_price"]["paper"] == 0
 
 
+def test_live_bin_value_changes_without_repricing_history(env):
+    _ready(env)
+    st = env.devices.state
+    st.item_g = 250
+    assert _sort(env, GREEN)["price_vnd"] == 500
+    st.weight_g = 400
+    assert env.client.get("/actuator/status").json()["bin_value_vnd"] == 800
+    env.client.patch("/settings", json={"values": {"price_per_kg": {"ewaste": 5000}}})
+    for grams, expected in [(400, 2000), (150, 750), (2, 0), (0, 0), (-35, 0)]:
+        st.weight_g = grams
+        assert env.client.get("/actuator/status").json()["bin_value_vnd"] == expected
+    st.weight_g = 400
+    env.client.patch("/settings", json={"values": {"price_per_kg": {"ewaste": 0}}})
+    assert env.client.get("/actuator/status").json()["bin_value_vnd"] == 0
+    st.scale_ok = False
+    assert env.client.get("/actuator/status").json()["bin_value_vnd"] is None
+    totals = env.client.get("/history/stats").json()
+    assert (totals["weight_g"], totals["price_vnd"], totals["weighed"]) == (250, 500, 1)
+
+
 def test_old_database_is_migrated(tmp_path):
     from services.history_repo import HistoryRepo
     db = tmp_path / "h.db"

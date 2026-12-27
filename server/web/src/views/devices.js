@@ -54,7 +54,7 @@ export function mount(root) {
   function renderDevices() {
     const s = store.get();
     devices.replaceChildren(DeviceRow(s.devices.cam, 'ESP32-CAM'), DeviceRow(s.devices.actuator, 'Actuator'));
-    const a = s.actuator;
+    const a = s.connected ? s.actuator : null;
     if (!a?.online) { status.replaceChildren(h('span', { class: 'muted' }, 'Actuator offline')); }
     else {
       const busy = a.state && a.state !== 'idle';
@@ -130,9 +130,9 @@ export function mount(root) {
   };
 
   function renderScale(force = false) {
-    const a = store.get().actuator;
+    const a = store.get().connected ? store.get().actuator : null;
     const w = a?.scale_ok ? a.weight_g : null;
-    const key = JSON.stringify([!!a?.online, a?.scale_ok, a?.scale_stable, a?.scale_cal, w, price]);
+    const key = JSON.stringify([!!a?.online, a?.scale_ok, a?.scale_stable, a?.scale_cal, w, a?.bin_value_vnd, price]);
     if (!force && key === scaleKey) return;
     scaleKey = key;
     if (!a?.online) { scaleBox.replaceChildren(h('h3', {}, tr('Cân (thùng 2)', 'Scale (bin 2)')), h('div', { class: 'muted' }, 'Actuator offline')); return; }
@@ -145,6 +145,8 @@ export function mount(root) {
       h('h3', {}, tr('Cân (thùng 2) ', 'Scale (bin 2) '), Tip(tr('Load cell 5 kg + HX711 đặt dưới thùng 2. Rác Pin & Điện tử được cân và quy ra tiền.', 'A 5 kg load cell and HX711 under bin 2 measure e-waste and estimate its value.'))),
       a.scale_ok ? h('div', { class: 'scale-read' },
         h('b', { class: 'mono' }, fmtGrams(w)), h('span', { class: 'muted' }, a.scale_stable ? tr(' · ổn định', ' · stable') : tr(' · đang dao động', ' · settling')),
+        h('div', { class: 'bin-value' }, tr('Giá trị hiện tại trong thùng · ', 'Current bin value · '),
+          h('b', {}, Number.isFinite(a.bin_value_vnd) ? fmtVnd(a.bin_value_vnd) : '—')),
         h('div', { class: 'bar' }, h('i', { style: { width: `${pct}%`, background: 'var(--accent, #2f7d5b)' } })),
         h('div', { class: 'muted small' }, (english ? `Full ≈ ${fmtGrams(fullG)} ≈ ${fmtVnd((fullG / 1000) * price)}` : `Đầy ≈ ${fmtGrams(fullG)} ≈ ${fmtVnd((fullG / 1000) * price)}`)))
         : h('div', { class: 'alert' }, tr('Không đọc được HX711: kiểm tra dây DT (G32), SCK (G33), VCC 3V3, GND.', 'HX711 unavailable. Check DT (G32), SCK (G33), 3V3 and GND.')),

@@ -73,11 +73,13 @@ export function ResultCard(r, sort) {
         h('span', { class: 'score-name' }, h('b', {}, x.bin), x.displayName),
         h('span', { class: 'score-bar' }, h('i', { style: { width: `${Math.max(0, Math.min(1, x.v)) * 100}%`, background: x.color } })),
         h('span', { class: 'score-val mono' }, pct(x.v))))) : null,
-    rawLines(r),
-    r.timing ? h('div', { class: 'muted small0', title: tr('Thời gian model xử lý một ảnh / cả lần phân loại', 'Model time per frame and total classification time') },
-      (english ? `AI ${Math.round(r.timing.detect_ms)} ms/frame · total ${(r.timing.total_ms / 1000).toFixed(1)} s` : `AI ${Math.round(r.timing.detect_ms)} ms/ảnh · cả lần ${(r.timing.total_ms / 1000).toFixed(1)} s`)) : null,
     weightLine(r),
-    dispatchLine(r, sort));
+    dispatchLine(r, sort),
+    r.item || r.timing || Object.keys(r.raw_scores || {}).length ? h('details', { class: 'ai-details small' },
+      h('summary', {}, tr('Chi tiết AI', 'AI details'), r.item ? ` · ${r.item} ${pct(r.item_conf || 0)}` : ''),
+      rawLines(r),
+      r.timing ? h('div', { class: 'muted small0' },
+        (english ? `AI ${Math.round(r.timing.detect_ms)} ms/frame · total ${(r.timing.total_ms / 1000).toFixed(1)} s` : `AI ${Math.round(r.timing.detect_ms)} ms/ảnh · cả lần ${(r.timing.total_ms / 1000).toFixed(1)} s`)) : null) : null);
 }
 
 const pctText = (v) => (v > 0 && v < 0.01 ? '<1%' : `${Math.round(v * 100)}%`);
@@ -94,15 +96,16 @@ function rawLines(r) {
 /** Format grams: 42 g, 1,25 kg. */
 export function fmtGrams(g) {
   if (g == null) return '--';
-  return g >= 1000 ? `${(g / 1000).toFixed(2).replace('.', ',')} kg` : `${Math.round(g)} g`;
+  g = Math.max(0, g);
+  return g >= 1000 ? `${(g / 1000).toLocaleString(locale, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} kg` : `${Math.round(g)} g`;
 }
-export const fmtVnd = (v) => (english ? `${Math.round(v || 0).toLocaleString(locale)} VND` : `${Math.round(v || 0).toLocaleString(locale)} đ`);
+export const fmtVnd = (v) => `${Math.round(Math.max(0, v || 0)).toLocaleString(locale)} ${english ? 'VND' : 'đ'}`;
 
 /** Weight and price of the item (only the bin with the load cell reports them). */
 function weightLine(r) {
   if (!r.weighed) return null;
   if (r.weight_g == null) return h('div', { class: 'weight muted' }, tr('Không cân được vật này', 'Could not weigh this item'));
-  return h('div', { class: 'weight' }, h('b', {}, fmtGrams(r.weight_g)),
+  return h('div', { class: 'weight' }, tr('Lượt vừa cân · ', 'Last item · '), h('b', {}, fmtGrams(r.weight_g)),
     r.price_vnd ? h('span', {}, ` · ≈ ${fmtVnd(r.price_vnd)}`) : null);
 }
 

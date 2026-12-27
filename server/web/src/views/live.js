@@ -1,7 +1,7 @@
 import { english, locale, tr } from '../i18n.js';
 import { api } from '../api/client.js';
 import { h, toast } from '../components/dom.js';
-import { BinDot, ResultCard, STEP_TEXT, StatusDot, Switch } from '../components/widgets.js';
+import { BinDot, ResultCard, STEP_TEXT, StatusDot, Switch, fmtVnd } from '../components/widgets.js';
 import { store } from '../state/store.js';
 
 function sensorReadings(a, connected) {
@@ -13,7 +13,7 @@ function sensorReadings(a, connected) {
     const valid = live && Number.isFinite(value);
     return h('div', {},
       h('span', { class: 'small muted' }, label),
-      h('strong', { class: 'mono' }, valid ? value.toLocaleString(locale, { maximumFractionDigits: 1 }) + ' ' + unit : '—'),
+      h('strong', { class: 'mono' }, valid ? Math.max(0, value).toLocaleString(locale, { maximumFractionDigits: 1 }) + ' ' + unit : '—'),
       h('span', { class: 'small' }, offline ? StatusDot('bad', connected ? tr('Actuator chưa phản hồi', 'Actuator unresponsive') : tr('Mất kết nối server', 'Server disconnected'))
         : !a ? StatusDot('', tr('Đang chờ', 'Waiting')) : StatusDot(kind, status)));
   };
@@ -28,6 +28,10 @@ function sensorReadings(a, connected) {
     reading(a?.scale_bin ? (english ? `Scale · Bin ${a.scale_bin}` : `Cân · Ngăn ${a.scale_bin}`) : tr('Cân', 'Scale'), weight, 'g',
       weight == null ? 'bad' : a.scale_cal && a.scale_stable ? 'ok' : 'warn',
       weight == null ? tr('Mất tín hiệu', 'Signal lost') : !a.scale_cal ? tr('Chưa hiệu chuẩn', 'Uncalibrated') : a.scale_stable ? tr('Ổn định', 'Stable') : tr('Dao động', 'Settling')),
+    h('div', { class: 'bin-value' },
+      h('span', { class: 'small' }, tr('Giá trị hiện tại trong thùng', 'Current bin value')),
+      h('strong', { class: 'mono' }, live && Number.isFinite(weight) && Number.isFinite(a.bin_value_vnd)
+        ? fmtVnd(a.bin_value_vnd) : '—')),
   ];
 }
 
@@ -36,7 +40,7 @@ export function mount(root) {
   const img = h('img', { alt: 'camera' });
   const overlay = h('div', { 'aria-hidden': 'true' });
   const stage = h('div', { class: 'stage' }, img, overlay);
-  const resultBox = h('div', { 'aria-live': 'polite', 'aria-atomic': 'true' });
+  const resultBox = h('div', { class: 'live-result', 'aria-live': 'polite', 'aria-atomic': 'true' });
   const stateLine = h('div', { class: 'muted small', role: 'status', 'aria-live': 'polite' });
   const alerts = h('div', { role: 'alert', 'aria-live': 'assertive' });
   const modelBox = h('div', {});
@@ -50,8 +54,8 @@ export function mount(root) {
   let legacyLidOpen = false;   // fallback for older boards
   let running = 0, runStart = 0;   // bin whose scenario was started from the remote, and when
   const tabsBox = h('div', { class: 'tabs' });
-  const autoPane = h('div', {});
-  const remotePane = h('div', {});
+  const autoPane = h('div', { class: 'live-auto' });
+  const remotePane = h('div', { class: 'live-remote' });
 
   const run = (fn) => async () => { try { await fn(); } catch (e) { toast(e.message); } };
   const guard = (btn, fn) => btn.addEventListener('click', async () => {
@@ -149,7 +153,7 @@ export function mount(root) {
     const a = s.actuator;
     const lidOpen = a?.lid_open ?? legacyLidOpen;
     if (changed('sensors', [s.connected, a?.online, a?.lid_bin, a?.full, a?.dist_full_cm, a?.dist_lid_cm,
-      a?.lid_open, a?.lid_detected, a?.scale_bin, a?.scale_ok, a?.weight_g, a?.scale_cal, a?.scale_stable])) {
+      a?.lid_open, a?.lid_detected, a?.scale_bin, a?.scale_ok, a?.weight_g, a?.bin_value_vnd, a?.scale_cal, a?.scale_stable])) {
       sensors.replaceChildren(...sensorReadings(a, s.connected));
     }
     const full = (a?.full || []).map((f, i) => (f ? i + 1 : 0)).filter(Boolean);
@@ -249,12 +253,13 @@ export function mount(root) {
 
   root.classList.add('wide');
   root.replaceChildren(h('div', { class: 'grid live' },
-    h('div', {}, h('h2', {}, 'Camera'), stage, sensors),
-    h('div', {},
+    h('div', { class: 'live-camera' }, h('h2', {}, 'Camera'), stage),
+    h('div', { class: 'live-sidebar' },
       modelBox,
       alerts,
       tabsBox,
-      autoPane, remotePane)));
+      autoPane, remotePane,
+      sensors)));
 
   return () => { root.classList.remove('wide'); off(); img.src = ''; clearTimeout(overlayTimer); clearInterval(watch); document.removeEventListener('visibilitychange', onVis); };
 }

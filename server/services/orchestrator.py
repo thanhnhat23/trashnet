@@ -2,6 +2,7 @@
 import asyncio
 import json
 import logging
+import math
 import time
 from dataclasses import replace
 from typing import Optional
@@ -577,6 +578,17 @@ class Orchestrator:
         result["weight_g"] = g
         result["price_vnd"] = int(round(g / 1000.0 * per_kg)) if g is not None else None
 
+    def _bin_value(self, st: dict) -> Optional[int]:
+        """Current contents at today's rate, independent of recorded item deltas."""
+        grams = st.get("weight_g")
+        if not st.get("scale_ok") or not isinstance(grams, (int, float)) or not math.isfinite(grams):
+            return None
+        label = next((b["id"] for b in labels.BINS if b["bin"] == st.get("scale_bin")), None)
+        rate = (self.c.cfg.get("price_per_kg") or {}).get(label)
+        if not isinstance(rate, (int, float)) or not math.isfinite(rate):
+            return None
+        return round(max(0, grams) / 1000 * max(0, rate))
+
     async def _status(self, max_age: float = 1.5) -> dict:
         """Latest actuator status from the monitor; polls directly only when the monitor is stale."""
         requested = time.monotonic()
@@ -595,6 +607,8 @@ class Orchestrator:
                             prev.get("rssi"), prev.get("uptime"))
                 self.act_status, self.act_ts = {}, time.monotonic()
                 return {}
+            if st.get("scale_bin"):
+                st["bin_value_vnd"] = self._bin_value(st)
             uptime = st.get("uptime")
             if isinstance(uptime, (float, int)):
                 if uptime < getattr(self, "_last_uptime", 0):

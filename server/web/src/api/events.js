@@ -52,7 +52,7 @@ function subscribe(touch) {
   es.addEventListener('bin_full', (e) => {
     const d = parse(e);
     const name = store.get().labels.find((b) => b.bin === d.bin)?.displayName || (english ? `bin ${d.bin}` : `ngăn ${d.bin}`);
-    const why = d.weight_g != null ? ` (${Math.round(d.weight_g)} g)` : d.dist_cm != null ? ` (${d.dist_cm} cm)` : '';
+    const why = d.weight_g != null ? ` (${Math.round(Math.max(0, d.weight_g))} g)` : d.dist_cm != null ? ` (${Math.max(0, d.dist_cm)} cm)` : '';
     toast(d.full ? (english ? `Bin ${d.bin} - ${name} full${why}. Please empty it.` : `Ngăn ${d.bin} - ${name} đầy${why}: hãy đổ rác`) : (english ? `Bin ${d.bin} - ${name} emptied. Resuming sorting.` : `Ngăn ${d.bin} - ${name} đã trống, tiếp tục phân loại`));
   });
   es.addEventListener('actuator', (e) => store.set({ actuator: parse(e) }));

@@ -11,7 +11,7 @@ Với nhóm phát triển, khó khăn tiếp theo là tìm nguyên nhân khi rá
 
 | Ảnh khác nhau trong bộ dữ liệu | Lớp nhận diện | Ngăn chứa | mAP50 trên 98 ảnh camera | Kiểm thử phần mềm |
 |---:|---:|---:|---:|---:|
-| 5.528 | 6 | 4 | 95,55% | 113/113 đạt |
+| 5.528 | 6 | 4 | 95,55% | 157/157 đạt |
 
 ## Hệ thống hoạt động như thế nào?
 
@@ -32,7 +32,11 @@ Giao diện web song ngữ tập hợp các chức năng điều khiển và the
 
 ![Studio nhận ra viên pin, hiển thị điểm từng ngăn và trạng thái thiết bị](docs/studio-live.png)
 
-**Lịch sử** lưu ảnh, lớp gốc và ngăn đích để tra cứu hoặc tải CSV. **Thống kê** cho biết số lượt theo ngày, khối lượng và giá trị quy đổi. **Thiết bị** dùng để căn mâm, hiệu chuẩn cân và kiểm tra kết nối. **Cài đặt** cho phép chỉnh ngưỡng và lưu mẫu cần xem lại.
+**Lượt vừa cân** cho biết khối lượng tăng thêm trong một lần phân loại. **Giá trị hiện tại trong thùng** tính theo số cân thực tế ở ngăn 2. Trong ảnh, viên pin nặng 24 g, tương đương 48 đ. Cả thùng đang chứa 144 g, tương đương 288 đ với đơn giá 2.000 đ/kg. Lấy hết vật ra thì số đo trực tiếp về 0 g và 0 đ.
+
+Trên **Live**, hai cảm biến và cân nằm cùng hàng dưới nút **Chụp khay trống**. Web hiển thị 0 khi cân báo âm hoặc lệch không quá 2 g so với điểm 0. Dấu gạch ngang cho biết chưa có số đo. Mở **Chi tiết AI** để xem điểm từng lớp và thời gian xử lý.
+
+**Lịch sử** lưu ảnh, lớp gốc và ngăn đích để tra cứu hoặc tải CSV. **Thống kê** cộng khối lượng và giá trị của từng lượt đã cân theo đơn giá tại thời điểm đó. Đổi giá trong **Thiết bị** chỉ cập nhật giá trị hiện tại và các lượt sau. **Cài đặt** cho phép chỉnh ngưỡng và lưu mẫu cần xem lại.
 
 ![Sáu ảnh phân loại trong Lịch sử](docs/studio-history.png)
 
@@ -41,7 +45,7 @@ Giao diện web song ngữ tập hợp các chức năng điều khiển và the
 ## Cách AI chọn ngăn và điều khiển cơ cấu
 
 1. Khi bật tự động, mặc định máy kiểm tra mỗi 3 giây và cần thấy vật hai lần liên tiếp. Một lượt phân loại thường dùng 5 ảnh. Ít nhất 3 ảnh đạt ngưỡng phải cùng chọn một ngăn chuyên biệt.
-2. Bộ xử lý ảnh kiểm tra đường biên để hạn chế nhận bóng mềm và thu gọn khung pin khi thấy biên vật rõ. Ở chế độ tự động, ít nhất một phần ba diện tích khung nhận diện phải nằm trong vùng khay. Ảnh khay trống chỉ hỗ trợ tìm vật khi YOLO bỏ sót. Nếu YOLO liên tục nhận nhầm bóng thành vật, khay vẫn có thể quay.
+2. Bộ xử lý ảnh kiểm tra đường biên để hạn chế nhận bóng mềm và thu gọn khung pin khi thấy biên vật rõ. Ở chế độ tự động, ít nhất một phần ba diện tích khung nhận diện phải nằm trong vùng khay. Ảnh khay trống giúp tìm vật khi YOLO bỏ sót và lưu vị trí hai cạnh khay. Nếu hai khung hình liên tiếp cho thấy khay lệch, Auto tạm dừng. Khi cạnh bị che, hệ thống có thể bỏ sót độ lệch.
 3. Ngay trước khi gửi lệnh, máy kiểm tra lại chuyển động, tay, số vật và vị trí. Nếu actuator báo bận, máy kiểm tra lại trước khi thử gửi tiếp. Lệnh điều khiển cơ khí thủ công bỏ qua nhận diện.
 4. Máy theo dõi mã tác vụ để biết khi nào khay hoàn tất. Nếu phản hồi nhận lệnh không rõ ràng, máy báo lỗi để tránh gửi lặp.
 
@@ -146,6 +150,8 @@ Thời gian chỉ tính một lần gọi bộ phát hiện sau 5 lượt làm n
 
 ## Kiểm thử hệ thống
 
-Cả 113 bài kiểm thử phần mềm đều đạt, bao gồm các luồng thao tác trên web với thiết bị giả lập. Một bài kiểm tra đủ 7.776 cách sắp xếp 5 khung hình từ 6 tình huống đầu vào. Bốn chương trình kiểm thử C đã đạt và cả hai firmware đã biên dịch với ESP-IDF 5.4.4. Chưa thử trên mạch thật. Khi ngăn 2 dừng giữa chừng, kiểm tra trạng thái chờ cân trước khi kết luận mất mạng. Cần đối chiếu nhật ký server, RSSI, thời gian chạy và nguyên nhân reset của AC trong cùng lượt để xác định lỗi.
+Cả 157 bài kiểm thử Python và trình duyệt đều đạt. Một bài kiểm tra đủ 7.776 cách sắp xếp 5 khung hình từ 6 tình huống đầu vào. Các bài kiểm tra cân xác nhận rằng lấy vật ra hoặc đổi đơn giá không làm thay đổi tổng đã lưu. Chrome kiểm tra cả hai ngôn ngữ, vị trí cảm biến, kết quả dài và trường hợp mất tín hiệu.
+
+Bốn chương trình kiểm thử C đều đạt và cả hai firmware đã biên dịch với ESP-IDF 5.4.4. Chưa thử trên mạch thật. Khi ngăn 2 dừng giữa chừng, kiểm tra trạng thái chờ cân trước khi kết luận mất mạng. Cần đối chiếu nhật ký server, RSSI, thời gian chạy và nguyên nhân reset của AC trong cùng lượt để xác định lỗi.
 
 [Quy trình kiểm thử](README.md#verification) · [Giao thức thiết bị](shared/device-api.md) · [Giấy phép MIT](LICENSE)
