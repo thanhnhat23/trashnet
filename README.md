@@ -11,7 +11,7 @@ For teams testing the prototype, a second question matters. When an item goes to
 
 | Distinct images | Waste classes | Physical bins | mAP50 on 98 camera images | Software tests |
 |---:|---:|---:|---:|---:|
-| 5,528 | 6 | 4 | 95.55% | 101/101 passed |
+| 5,528 | 6 | 4 | 95.55% | 113/113 passed |
 
 ## How the system works
 
@@ -69,7 +69,7 @@ The ESP32-CAM provides JPEG captures and an MJPEG stream. The PC runs [YOLO](ser
 ```mermaid
 flowchart TD
     A[Auto observes an item twice or user selects Capture] --> B[Capture a burst and check sharpness]
-    B --> C[Detect objects and compare with tray background]
+    B --> C[Detect objects and retry on a smaller region if needed]
     C -->|Empty or multiple items| H[Hold tray]
     C -->|One item| D[Vote by destination]
     D --> E{Actuator ready and bin available?}
@@ -85,7 +85,7 @@ flowchart TD
 1. **Find the item.** Automatic mode polls every 3 seconds by default and needs two consecutive positive checks. The default burst uses five images. Blurry captures can be retried. With a saved empty tray, the server can look for foreground changes and retry detection on a smaller region.
 2. **Separate the object from its shadow.** [Vision processing](server/services/vision.py) checks edges in changed regions and can tighten an elongated battery box around a compact outline. Soft shadows, reflective surfaces and low-contrast objects remain difficult. Recapture the empty tray after moving the camera or changing lighting.
 3. **Choose a destination.** A dedicated bin needs a majority of qualifying votes, normally three of five. Battery and Electronic votes combine. A confirmed item with insufficient agreement can go to Other. An old record with zero confidence is shown as unidentified.
-4. **Check again.** Before dispatch, including after a busy response, the server checks for motion, a hand, missing or multiple objects, and overlap with the previous location. A saved background adds a separate foreground check. Direct manual motor controls bypass image classification. Keep hands clear of moving parts.
+4. **Check again.** Before dispatch, including after a busy response, the server checks for motion, a hand, missing or multiple objects, and overlap with the previous location. In Auto, at least a third of the box must overlap the tray. A saved tray photo helps locate items when YOLO misses them. It cannot veto a YOLO detection, so a persistent false detection can still trigger a sort. Direct manual motor controls bypass image classification. Keep hands clear of moving parts.
 
 | Bin | YOLO classes | Actuator sequence |
 |---|---|---|
@@ -263,7 +263,7 @@ On Linux or WSL with GCC, run `sh firmware/actuator/test/run_host_tests.sh`.
 
 | Check | Evidence |
 |---|---|
-| Python and browser tests | 101 passed. Tests with simulated devices cover missing items, shadows, invalid acknowledgements, interrupted polling, Collector discovery, page reload during motion and both Studio languages. |
+| Python and browser tests | 113 passed. One voting test checks all 7,776 five-frame sequences from six input cases. Tests with simulated devices cover missing items, shadows, invalid acknowledgements, interrupted polling, Collector discovery, page reload during motion and both Studio languages. |
 | Host C tests | Four programs passed for motion, scale, panel and pairing logic. |
 | Firmware | Both targets built with ESP-IDF 5.4.4. |
 | Physical bench | Pending. Test both boot orders, wrong pairing key, changed credentials, router loss, an upright battery with a shadow, removal during inference and servo travel under load. Record board and server timestamps together. |

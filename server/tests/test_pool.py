@@ -1,4 +1,4 @@
-"""Anti false-background filters, the active-learning pool and the empty-tray capture."""
+"""Detection thresholds, the active-learning pool and empty-tray capture."""
 import json
 
 from services.detector import Detector
@@ -12,17 +12,19 @@ def _bg_box(conf):
     return fn
 
 
-def test_unchanged_background_never_dispatches_even_for_confident_boxes(env):
+def test_saved_background_does_not_override_detector_threshold(env):
     st = env.devices.state
     st.object = False
     env.client.post("/camera/reference")
+    env.container.cfg.update({"det_conf": 0.50})
     env.container.detector = Detector(predict_fn=_bg_box(0.40))
     env.container.classifier._fn = None
     r = env.client.post("/sort/capture", json={}).json()
-    assert r["ok"] and r["has_object"] is False          # looks like the empty tray: no item
+    assert r["ok"] and not r["has_object"] and not st.actions
     env.container.detector = Detector(predict_fn=_bg_box(0.90))
     r = env.client.post("/sort/capture", json={}).json()
-    assert r["ok"] and not r["has_object"] and not st.actions
+    assert r["ok"] and r["has_object"] and r["dispatched"]
+    assert len(st.actions) == 1
 
 
 def test_oversized_and_tiny_boxes_are_dropped(env):
@@ -90,7 +92,12 @@ def test_confirm_empty_tray_after_false_detection(env):
     assert env.container.ref_path.is_file()
     sample = env.container.pool.root / "empty" / (saved["saved"] + ".txt")
     assert sample.read_text() == ""
+    # Confirming an empty sample labels it for training, not as a live exclusion mask.
+    assert not env.devices.state.actions
+    assert env.client.post("/camera/empty").json()["error"] == "tray_not_empty"
+    env.container.detector = Detector(predict_fn=lambda *_: [])
     assert env.client.post("/sort/capture", json={}).json()["has_object"] is False
+    assert not env.devices.state.actions
 
 
 def test_pool_is_capped(tmp_path):

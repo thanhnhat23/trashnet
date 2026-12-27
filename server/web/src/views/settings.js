@@ -18,8 +18,6 @@ const SECTIONS = [
         tip: tr('Ảnh kém nét hơn mức này thì chụp lại (tối đa 3 lần). Nếu máy chụp lại liên tục thì giảm xuống. Nên đặt 30–80.', 'Retry blurry captures up to three attempts. Lower this value if captures keep repeating. Suggested range 30–80.') },
       { key: 'min_area_frac', kind: 'pct', step: 0.005, max: 0.2, name: tr('Kích thước vật tối thiểu', 'Minimum item size'), adv: true,
         tip: tr('Tính theo phần trăm khung hình. Vật nhỏ hơn mức này bị bỏ qua (coi là bụi hoặc nhiễu). Nên đặt 1–3%.', 'Percentage of the frame. Smaller changes are treated as noise. Suggested range 1–3%.') },
-      { key: 'det_bg_conf', kind: 'pct', name: tr('Ngưỡng nới lỏng kiểm tra nền', 'Relax background check above'), adv: true,
-        tip: tr('Từ mức tin cậy này, vật ít tương phản vẫn được nhận nếu có thay đổi so với ảnh khay trống. Cần chụp khay trống trước. Nên đặt 50–70%.', 'Accept low-contrast objects above this score if the tray differs from a saved reference. Suggested range 50–70%.') },
       { key: 'det_min_area_frac', kind: 'pct', step: 0.001, max: 0.1, name: tr('Box nhỏ nhất được tính', 'Minimum box area'), adv: true,
         tip: tr('Box nhỏ hơn mức này (theo phần trăm khung hình) bị coi là nhiễu. Nên đặt 0,2–1%.', 'Ignore smaller boxes as noise. Suggested range 0.2–1% of the frame.') },
       { key: 'det_max_area_frac', kind: 'pct', step: 0.05, max: 1, name: tr('Box lớn nhất được tính', 'Maximum box area'), adv: true,

@@ -114,6 +114,12 @@ def _tray_interior(height: int, width: int) -> np.ndarray:
     return mask
 
 
+def overlaps_tray(height: int, width: int, x1: int, y1: int, x2: int, y2: int) -> bool:
+    """In Auto, ignore rim detections with less than a third of the box over the tray."""
+    region = _tray_interior(height, width)[y1:y2, x1:x2]
+    return bool(region.size and np.count_nonzero(region) * 3 >= region.size)
+
+
 def hand_in_frame(frame: np.ndarray) -> bool:
     """Heuristic for a bare hand reaching from the image edge into the tray."""
     small = cv2.resize(frame, (160, 120), interpolation=cv2.INTER_AREA)
@@ -210,20 +216,6 @@ def find_object(frame: np.ndarray, ref: TrayReference, min_area_frac: float = 0.
                 continue
         return Box(x, y, w, h, float(frac))
     return None
-
-
-def region_change(frame: np.ndarray, ref: TrayReference, x1: int, y1: int, x2: int, y2: int,
-                  *, tray_only: bool = False) -> float:
-    """Mean grey-level change inside a box compared with the empty tray, after removing the global brightness shift.
-    ~0-3 = same as the empty tray (a false detection on the background); a real item usually gives 8+."""
-    if not ref.ready or x2 <= x1 or y2 <= y1:
-        return 99.0
-    gray = to_gray(frame).astype(np.float32)
-    ref_gray = ref.gray if ref.gray.shape == gray.shape else cv2.resize(ref.gray, (gray.shape[1], gray.shape[0]))
-    diff = _tray_diff(gray, ref_gray)
-    if tray_only:
-        diff *= _tray_interior(*diff.shape)
-    return float(np.mean(diff[y1:y2, x1:x2]))
 
 
 def crop_box(frame: np.ndarray, box: Optional[Box], pad: float = 0.1) -> np.ndarray:

@@ -34,7 +34,6 @@ DEFAULTS = {
     # anti false-detection on the tray background (detect mode)
     "det_min_area_frac": 0.004,   # a box smaller than this share of the frame is noise
     "det_max_area_frac": 0.80,    # a box covering almost the whole frame is the tray itself
-    "det_bg_conf": 0.60,          # below this confidence a box must also differ from the empty-tray photo
     # active-learning pool: uncertain frames are saved for the next training round
     "al_pool": True,
     "al_pool_margin": 0.15,       # also save when the top-2 raw classes are closer than this

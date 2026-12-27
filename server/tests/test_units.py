@@ -38,7 +38,7 @@ def test_shifted_rim_is_not_an_item_but_paper_inside_is():
     ref.set(tray)
     moved = np.roll(tray, (3, -5), axis=(0, 1))
     assert vision.find_object(moved, ref, min_diff=8) is None
-    assert vision.region_change(moved, ref, 120, 80, 200, 160) < 1
+    assert vision.find_object(moved, ref, min_diff=8, tray_only=True) is None
     moved[50:110, 80:160] = 194
     assert vision.find_object(moved, ref, min_diff=8) is not None
 

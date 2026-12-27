@@ -122,9 +122,13 @@ export function mount(root) {
     }
     const step = STEP_TEXT[s.sort.step] || s.sort.step;
     const STATE_TEXT = { capture: tr('chụp ảnh', 'capturing'), detect: tr('nhận diện', 'classifying'), classify: tr('nhận diện', 'classifying'), presence: tr('tìm vật', 'locating item'), verify: tr('kiểm tra lại khay', 'rechecking tray'), dispatch: tr('gửi lệnh', 'sending command'), wait: step || tr('chờ mâm', 'waiting for tray'), cooldown: tr('chờ lượt tiếp theo', 'waiting for next cycle') };
-    if (changed('state', [s.sort.state, step])) {
-      stateLine.replaceChildren(StatusDot(s.sort.state === 'idle' ? 'ok' : 'warn',
-        s.sort.state === 'idle' ? tr('Sẵn sàng', 'Ready') : (english ? `${STATE_TEXT[s.sort.state] || s.sort.state}…` : `Đang ${STATE_TEXT[s.sort.state] || s.sort.state}…`)));
+    if (changed('state', [s.sort.state, step, s.sort.reason])) {
+      if (s.sort.reason === 'tray_obstructed') {
+        stateLine.replaceChildren(StatusDot('warn', tr('Không xác nhận được vật trên khay. Đã hủy lệnh quay.', 'Item not confirmed. Rotation cancelled.')));
+      } else {
+        stateLine.replaceChildren(StatusDot(s.sort.state === 'idle' ? 'ok' : 'warn',
+          s.sort.state === 'idle' ? tr('Sẵn sàng', 'Ready') : (english ? `${STATE_TEXT[s.sort.state] || s.sort.state}…` : `Đang ${STATE_TEXT[s.sort.state] || s.sort.state}…`)));
+      }
     }
 
     const m = s.model;

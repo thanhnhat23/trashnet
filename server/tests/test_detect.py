@@ -1,4 +1,6 @@
 """Detection mode: boxes trigger sorting; white paper on a white tray is still caught."""
+from itertools import product
+
 import cv2
 import numpy as np
 
@@ -209,16 +211,20 @@ def test_auto_waits_for_hand_even_with_confident_paper(env):
         env.client.post("/sort/auto", json={"enabled": False})
 
 
-def test_shadow_with_repeated_yolo_false_positive_cannot_rotate(env):
+def test_stable_yolo_detection_is_not_vetoed_by_saved_background(env, monkeypatch):
     st, c = env.devices.state, env.container
     base = np.full((240, 320, 3), 175, np.uint8)
     c.ref.set(base)
-    shadow = base - np.clip((np.arange(320) - 170) * 0.55, 0, 55).astype(np.uint8)[None, :, None]
-    st.frame = lambda: shadow
-    c.detector = Detector(predict_fn=lambda rgb, conf: [(205, 50, 285, 180, .95, 0, "Paper")])
+    st.frame = lambda: base - 35
+    c.detector = Detector(predict_fn=lambda rgb, conf: [(40, 10, 280, 220, .79, 2, "Metal")])
+
+    def unexpected_check(*args, **kwargs):
+        raise AssertionError("A YOLO detection should not require a foreground mask")
+
+    monkeypatch.setattr(vision, "find_object", unexpected_check)
     result = env.client.post("/sort/capture", json={}).json()
-    assert result["reason"] == "tray_obstructed"
-    assert not st.actions and not env.client.get("/history").json()["items"]
+    assert result["item"] == "Metal" and result["bin"] == 3
+    assert result["dispatched"] and len(st.actions) == 1
 
 
 def test_small_item_removed_after_vote_blocks_action(env, monkeypatch):
@@ -374,6 +380,30 @@ def test_battery_and_electronic_vote_after_thresholding(env):
                              ([battery, board, weak, weak, None], "other")]:
         probs, best = vote_detections(frames, [1]*5, 0.35, cfg.get("det_tau_by_class"))
         assert env.container.orch._decide_det(best, probs, frames).label == expected
+
+
+def test_strict_majority_in_every_five_frame_order(env):
+    """Only three qualifying votes may select a dedicated bin, regardless of order or sharpness."""
+    thresholds = {"Paper": .35, "Battery": .20, "Electronic": .60, "Plastic": .35}
+    env.container.cfg.update({"det_tau_by_class": thresholds})
+    orch = env.container.orch
+    # Expected votes are specified independently of detector threshold and routing helpers.
+    cases = [
+        (None, None),
+        (Det(1, 1, 10, 10, .35, 0, "Paper"), "paper"),
+        (Det(1, 1, 10, 10, .20, 1, "Battery"), "ewaste"),
+        (Det(1, 1, 10, 10, .60, 1, "Electronic"), "ewaste"),
+        (Det(1, 1, 10, 10, .59, 1, "Electronic"), None),
+        (Det(1, 1, 10, 10, .99, 3, "Plastic"), "plastic"),
+    ]
+    for series in product(cases, repeat=5):
+        frames, votes = zip(*series)
+        expected = next((v for v in ("paper", "ewaste", "plastic") if votes.count(v) >= 3), "other")
+        probs, best = vote_detections(frames, [1, 1, 1, 1, 100], .35, thresholds)
+        if not any(frames):
+            assert best is None and probs is None
+        else:
+            assert orch._decide_det(best, probs, frames).label == expected, frames
 
 
 def test_five_frame_thresholds_and_majority(env):

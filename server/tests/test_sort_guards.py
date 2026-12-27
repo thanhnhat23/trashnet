@@ -48,6 +48,33 @@ def test_final_camera_check(case):
     assert asyncio.run(orch._clear_before_sort(frame, result)) == (case == "valid")
 
 
+@pytest.mark.parametrize("inside, expected", [(0, False), (2, False), (3, True), (4, True), (9, True)])
+def test_auto_accepts_at_least_one_third_of_box_on_tray(monkeypatch, inside, expected):
+    from services import vision
+
+    mask = np.zeros((5, 5), dtype=np.uint8)
+    mask[1:4, 1:4] = (np.arange(9) < inside).reshape(3, 3)
+    monkeypatch.setattr(vision, "_tray_interior", lambda h, w: mask)
+    assert vision.overlaps_tray(5, 5, 1, 1, 4, 4) is expected
+
+
+@pytest.mark.parametrize("brightness", [60, 150, 230])
+@pytest.mark.parametrize("position", ["center", "rim"])
+def test_auto_box_geometry_is_independent_of_lighting(brightness, position):
+    from config import DEFAULTS
+
+    frame = np.full((240, 320, 3), brightness, np.uint8)
+    ref = TrayReference()
+    ref.set(np.full_like(frame, 150))
+    box = (40, 10, 280, 220) if position == "center" else (0, 100, 76, 240)
+    detector = Detector(predict_fn=lambda *_: [(*box, .79, 2, "Metal")])
+    orch = Orchestrator(SimpleNamespace(ref=ref, cfg=DEFAULTS, detector=detector))
+    orch.auto = True
+    orch._stream_frames = AsyncMock(return_value=[frame])
+    result = {"source": "auto", "confidence": .79, "box": box}
+    assert asyncio.run(orch._clear_before_sort(frame, result)) == (position == "center")
+
+
 @pytest.mark.parametrize("reply", [b"not json", b"{}", b"[]"])
 def test_invalid_action_acknowledgement_is_not_retried(reply):
     act = ActuatorClient(None, None, None)

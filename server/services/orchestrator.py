@@ -86,6 +86,7 @@ class Orchestrator:
         if self._lock.locked():
             return {"ok": False, "error": "busy"}
         async with self._lock:
+            result = {}
             try:
                 result = await self._cycle(source, force, first_frame)
             except DeviceError as exc:
@@ -96,7 +97,7 @@ class Orchestrator:
                 self.pending = None
                 cooldown = float(self.c.cfg.get("cooldown_sec"))
                 if self.state != "error":
-                    self._set("cooldown")
+                    self._set("cooldown", reason=result.get("reason"))
                     await asyncio.sleep(cooldown)
                 self._set("idle")
             return result
@@ -165,14 +166,6 @@ class Orchestrator:
             height = max(0, min(y2, box.y + box.h) - max(y1, box.y))
             return width * height >= 0.3 * min(box.w * box.h, (x2 - x1) * (y2 - y1))
 
-        if self.c.ref.ready:
-            # An independent foreground check also vetoes a repeated YOLO false positive.
-            cfg = self.c.cfg
-            area = cfg.get("det_min_area_frac") if self.c.detector.available else cfg.get("min_area_frac")
-            foreground = vision.find_object(frame, self.c.ref, area, int(cfg.get("presence_min_diff")),
-                                            tray_only=True)
-            if not matches(foreground):
-                return False
         if self.c.detector.available:
             found = await asyncio.to_thread(self._locate, frame, tray_only=auto)
             if len(found) != 1:
@@ -182,8 +175,13 @@ class Orchestrator:
                 return False
             if not matches(self._box_of(d, frame)):
                 return False
-        elif not self.c.ref.ready:
-            return False
+        else:
+            # The legacy classifier has no detector and still needs the tray reference.
+            cfg = self.c.cfg
+            foreground = vision.find_object(frame, self.c.ref, cfg.get("min_area_frac"),
+                                            int(cfg.get("presence_min_diff")), tray_only=True)
+            if not matches(foreground):
+                return False
         return not auto or self.auto
 
     async def _peek(self) -> Optional[np.ndarray]:
@@ -274,23 +272,12 @@ class Orchestrator:
         return [det_mod.Det(box.x, box.y, box.x + box.w, box.y + box.h, 0.0, labels.LABEL_IDS.index(labels.FALLBACK))]
 
     def _plausible(self, frame: np.ndarray, dets: list, *, tray_only: bool = False) -> list:
-        """Drop detections that are almost certainly the background: boxes that are tiny, boxes that cover the whole
-        tray, and boxes over a region that still looks like the empty-tray photo."""
-        cfg = self.c.cfg
+        """Filter boxes by geometry only, independent of lighting and saved photos."""
         h, w = frame.shape[:2]
-        lo, hi, strong = float(cfg.get("det_min_area_frac")), float(cfg.get("det_max_area_frac")), float(cfg.get("det_bg_conf"))
-        out = []
-        for d in dets:
-            frac = d.area / float(h * w)
-            if frac < lo or frac > hi:
-                continue
-            if self.c.ref.ready:
-                # Even a confident prediction can be a permanent mark on the tray.
-                threshold = 1.0 if d.conf >= strong else max(3.0, 0.5 * float(cfg.get("presence_min_diff")))
-                if vision.region_change(frame, self.c.ref, d.x1, d.y1, d.x2, d.y2, tray_only=tray_only) < threshold:
-                    continue
-            out.append(d)
-        return out
+        lo = float(self.c.cfg.get("det_min_area_frac"))
+        hi = float(self.c.cfg.get("det_max_area_frac"))
+        return [d for d in dets if lo <= d.area / (h * w) <= hi
+                and (not tray_only or vision.overlaps_tray(h, w, d.x1, d.y1, d.x2, d.y2))]
 
     def _box_of(self, det: det_mod.Det, frame: np.ndarray, *, trim=True) -> vision.Box:
         h, w = frame.shape[:2]
