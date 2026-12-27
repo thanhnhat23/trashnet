@@ -62,7 +62,7 @@ export function mount(root) {
       status.replaceChildren(
         mk(busy ? (english ? `${STEP_TEXT[a.step] || 'running'}` : `Đang ${STEP_TEXT[a.step] || 'chạy'}`) : tr('Sẵn sàng', 'Ready'), busy ? 'warn' : 'ok'),
         ...(a.camera_sync === 'saved' ? [mk(tr('Camera đã lưu Wi-Fi', 'Camera saved Wi-Fi settings'), 'ok')] : []),
-        ...(a.camera_sync === 'unconfirmed' ? [mk(tr('Camera chưa xác nhận. Bật hoặc khởi động lại camera để thử lại.', 'Camera has not confirmed yet. Power it on or restart it to retry.'), 'warn')] : []),
+        ...(!s.devices.cam?.online ? [mk(tr('Nếu CAM chưa vào Wi-Fi sau 20 giây, kết nối TrashNet-CAM-XXXX rồi mở http://192.168.4.1 để chọn cùng mạng với AC.', 'If the camera has no Wi-Fi after 20 seconds, join TrashNet-CAM-XXXX and open http://192.168.4.1 to select the actuator’s network.'), 'warn')] : []),
         ...(a.rssi < 0 ? [mk(`Wi-Fi actuator ${a.rssi} dBm`)] : []),
         ...(a.reset_reason ? [mk(tr(`Lần khởi động gần nhất: ${a.reset_reason}`, `Last reset: ${a.reset_reason}`))] : []),
         mk(a.tray_lost ? tr('Cần căn mâm', 'Alignment required') : (english ? `Bin ${a.position}` : `Ngăn ${a.position}`), a.tray_lost ? 'warn' : ''),

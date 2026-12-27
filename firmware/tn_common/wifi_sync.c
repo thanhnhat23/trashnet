@@ -152,11 +152,19 @@ void wifi_sync_serve(void (*on_saved)(void)) {
     if (!listener_started) ESP_LOGE("sync", "actuator responder unavailable");
 }
 
+bool wifi_sync_setup_client(void) {
+    wifi_mode_t mode;
+    wifi_sta_list_t clients;
+    return esp_wifi_get_mode(&mode) == ESP_OK && mode == WIFI_MODE_APSTA &&
+           esp_wifi_ap_get_sta_list(&clients) == ESP_OK && clients.num > 0;
+}
+
 static void camera_task(void *arg) {
     message_t msg, reply = {0};
     bool changed = false;
     for (;;) {
         if (!read_message(&msg, portMAX_DELAY)) continue;
+        if (!camera_accepts_sync(false, wifi_sync_setup_client())) continue;
         if (msg.kind == HELLO) {
             reply.kind = CHALLENGE;
             memcpy(reply.request, msg.request, sizeof reply.request);

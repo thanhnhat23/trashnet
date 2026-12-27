@@ -30,11 +30,12 @@ static const char *TAG = "tn";
 #define NVS_NS "trashnet"
 #define UDP_PORT 5005
 #define FAIL_BEFORE_PROV 4   /* ~15 s of failed connects, then the setup network appears (AP+STA) */
+#define CAM_SETUP_TIMEOUT_US (20ULL * 1000000)
 
 /* Dev convenience: a Wi-Fi to join when none is saved. EMPTY by default, so a fresh board opens the setup network
    (captive page, nothing to type in code). To restore the old behaviour build with
    -DDEFAULT_WIFI_SSID=\"MyWifi\" -DDEFAULT_WIFI_PASS=\"secret\". If the default cannot connect, the setup network shows up
-   after ~15 s (page at http://192.168.4.1:8080). */
+   at http://192.168.4.1. */
 #ifndef DEFAULT_WIFI_SSID
 #define DEFAULT_WIFI_SSID ""
 #define DEFAULT_WIFI_PASS ""
@@ -50,6 +51,9 @@ static httpd_handle_t g_prov;
 static bool g_prov_only;
 static bool g_dns_started;
 static bool g_radio_started;
+static bool g_manual_camera, g_cam_ap;
+static esp_timer_handle_t g_cam_deadline;
+ESP_EVENT_DEFINE_BASE(TN_CAMERA_SETUP);
 static const char *g_camera_sync = "idle";
 
 /* ---------- NVS ---------- */
@@ -196,10 +200,12 @@ static esp_err_t wifi_post(httpd_req_t *req) {
             cJSON_Delete(j);
             return tn_send_err(req, "500 Internal Server Error", "wifi_save");
         }
-        tn_nvs_set_str("key", k);
-        tn_nvs_set_str("server", s);
+        if (k || strcmp(g_cfg->role, "cam")) tn_nvs_set_str("key", k);
+        if (s || strcmp(g_cfg->role, "cam")) tn_nvs_set_str("server", s);
         cJSON_Delete(j);
     }
+    if (!strcmp(g_cfg->role, "cam") && tn_nvs_set_str("manual_once", "1") != ESP_OK)
+        return tn_send_err(req, "500 Internal Server Error", "manual_save");
     /* Legacy '0' (acknowledged) and missing values still allow sharing. */
     if (tn_nvs_set_str("sync_cam", sync ? "1" : "x") != ESP_OK)
         return tn_send_err(req, "500 Internal Server Error", "sync_save");
@@ -291,7 +297,7 @@ static void dns_task(void *arg) {
         struct sockaddr_in from;
         socklen_t fl = sizeof from;
         int n = recvfrom(s, buf, sizeof buf - 16, 0, (struct sockaddr *)&from, &fl);
-        if (n < 17 || (buf[2] & 0x80)) continue;                 /* too short, or not a query */
+        if ((g_cam_deadline && g_connected) || n < 17 || (buf[2] & 0x80)) continue;
         int i = 12;
         while (i < n && buf[i]) i += buf[i] + 1;                  /* skip the question name */
         if (i + 5 > n) continue;
@@ -372,7 +378,10 @@ static void start_softap(bool with_sta) {
         g_radio_started = true;
     }
     captive_dhcp(ap_if);                  /* DHCP Option 114 + DNS -> this board */
-    if (!strcmp(g_cfg->role, "cam")) wifi_sync_listen();
+    if (!strcmp(g_cfg->role, "cam")) {
+        g_cam_ap = true;
+        if (camera_accepts_sync(g_manual_camera, false)) wifi_sync_listen();
+    }
     if (!g_dns_started) {
         g_dns_started = true;
         xTaskCreate(dns_task, "tn_dns", 3072, NULL, 3, NULL);
@@ -385,8 +394,18 @@ static void start_softap(bool with_sta) {
 }
 
 /* ---------- STA ---------- */
+static void camera_deadline(void *arg) {
+    /* Serialize AP changes with disconnect / got-IP on the Wi-Fi event loop. */
+    if (esp_event_post(TN_CAMERA_SETUP, 0, NULL, 0, 0) != ESP_OK)
+        esp_timer_start_once(g_cam_deadline, 1000000);
+}
+
 static void reconnect_wifi(void *arg) {
     if (!g_connected) {
+        if (g_cam_deadline && wifi_sync_setup_client()) {
+            esp_timer_start_once(g_reconnect, 2000000);
+            return;
+        }
         esp_err_t err = esp_wifi_connect();
         if (err != ESP_OK && !g_connected) {
             ESP_LOGW(TAG, "Wi-Fi connect: %s", esp_err_to_name(err));
@@ -412,20 +431,30 @@ static void send_wifi_task(void *arg) {
 }
 
 static void on_wifi(void *arg, esp_event_base_t base, int32_t id, void *data) {
-    if (base == WIFI_EVENT && id == WIFI_EVENT_STA_DISCONNECTED) {
+    if (base == TN_CAMERA_SETUP) {
+        if (camera_needs_ap(g_connected, g_cam_ap, g_retry, true)) start_softap(true);
+    } else if (base == WIFI_EVENT && id == WIFI_EVENT_STA_DISCONNECTED) {
         g_connected = false;
         strcpy(g_ip, "0.0.0.0");
         int delay = 500 << (g_retry < 4 ? g_retry : 4);
         ESP_LOGW(TAG, "Wi-Fi disconnected reason=%u retry in %d ms",
                  (unsigned)((wifi_event_sta_disconnected_t *)data)->reason, delay);
         g_retry++;
-        if (g_retry == FAIL_BEFORE_PROV) start_softap(true);  /* let the user re-provision */
+        if (g_cam_deadline) {
+            if (!g_cam_ap && !esp_timer_is_active(g_cam_deadline))
+                esp_timer_start_once(g_cam_deadline, CAM_SETUP_TIMEOUT_US);
+            if (camera_needs_ap(false, g_cam_ap, g_retry, false)) start_softap(true);
+        } else if (g_retry == FAIL_BEFORE_PROV) start_softap(true);
         esp_timer_stop(g_reconnect);
         ESP_ERROR_CHECK_WITHOUT_ABORT(esp_timer_start_once(g_reconnect, delay * 1000ULL));
     } else if (base == IP_EVENT && id == IP_EVENT_STA_GOT_IP) {
         ip_event_got_ip_t *e = data;
         snprintf(g_ip, sizeof g_ip, IPSTR, IP2STR(&e->ip_info.ip));
         g_connected = true;
+        if (g_cam_deadline) {
+            esp_timer_stop(g_cam_deadline);
+            if (g_cam_ap && esp_wifi_set_mode(WIFI_MODE_STA) == ESP_OK) g_cam_ap = false;
+        }
         esp_timer_stop(g_reconnect);
         if (g_announce_task) xTaskNotifyGive(g_announce_task);
         if (g_heartbeat_task) xTaskNotifyGive(g_heartbeat_task);
@@ -530,10 +559,12 @@ void tn_common_start(const tn_cfg_t *cfg) {
         return;
     }
     if (camera) {
+        g_manual_camera = tn_nvs_get_str("manual_once", setup, sizeof setup) == ESP_OK && setup[0] == '1';
+        if (g_manual_camera) tn_nvs_set_str("manual_once", NULL);
         ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_STA));
         ESP_ERROR_CHECK(esp_wifi_start());
         g_radio_started = true;
-        wifi_sync_request();
+        if (camera_accepts_sync(g_manual_camera, false)) wifi_sync_request();
     }
     char ssid[33] = {0}, pass[65] = {0};
     if (tn_nvs_get_str("ssid", ssid, sizeof ssid) != ESP_OK || !ssid[0]) {
@@ -568,7 +599,13 @@ void tn_common_start(const tn_cfg_t *cfg) {
         ESP_ERROR_CHECK(esp_wifi_start());
         g_radio_started = true;
     }
-    if (camera) wifi_sync_listen();
+    if (camera) {
+        const esp_timer_create_args_t deadline = {.callback = camera_deadline, .name = "cam_setup"};
+        ESP_ERROR_CHECK(esp_timer_create(&deadline, &g_cam_deadline));
+        ESP_ERROR_CHECK(esp_event_handler_register(TN_CAMERA_SETUP, 0, on_wifi, NULL));
+        ESP_ERROR_CHECK(esp_timer_start_once(g_cam_deadline, CAM_SETUP_TIMEOUT_US));
+        if (camera_accepts_sync(g_manual_camera, false)) wifi_sync_listen();
+    }
     /* A camera powered first may already have finished requesting credentials.
        Offer them on every actuator boot, even after an earlier acknowledgement. */
     bool sending = share && xTaskCreate(send_wifi_task, "tn_send", 5120, NULL, 3, NULL) == pdPASS;

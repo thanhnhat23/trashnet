@@ -17,6 +17,7 @@ All responses are JSON unless noted. Auth: if the device has a key stored
 
 `POST /wifi` body `{"ssid":"..","pass":"..","key":"<optional device key>","sync":true}` → `{"ok":true,"id":"<mac>"}`, device reboots into STA mode.
 On the idle actuator, hold BOOT for 5 seconds and release to reopen setup once. Saved credentials remain in NVS.
+The camera starts setup when it has no credentials after sync, after four disconnects, or after 20 seconds without a station IP. A phone connected to the camera hotspot pauses scheduled retries and incoming sync. A direct camera save takes precedence for one boot. Blank advanced fields retain the existing camera key and server URL. The fallback hotspot closes on IP acquisition.
 Sharing defaults to enabled on the actuator. Set `sync` to false to opt out. Build both boards with the same private pairing key.
 `camera_sync` in actuator status is `idle`, `unconfirmed` or `saved`. A saved acknowledgement confirms persistence only. Check camera connectivity separately.
 

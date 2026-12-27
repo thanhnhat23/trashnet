@@ -3,6 +3,16 @@
 #include "../sync_protocol.h"
 
 int main(void) {
+    for (int mask = 0; mask < 8; ++mask) {
+        bool online = mask & 1, active = mask & 2, expired = mask & 4;
+        assert(camera_needs_ap(online, active, 0, expired) == (mask == 4));
+        assert(camera_needs_ap(online, active, 3, expired) == (mask == 4));
+        assert(camera_needs_ap(online, active, 4, expired) == (!online && !active));
+    }
+    assert(camera_accepts_sync(false, false));
+    assert(!camera_accepts_sync(true, false));
+    assert(!camera_accepts_sync(false, true));
+    assert(!camera_accepts_sync(true, true));
     message_t hello = {.kind = HELLO, .request = {42}};
     message_t challenge = {.kind = CHALLENGE, .request = {42}, .challenge = {17}};
     message_t settings = {.kind = SETTINGS, .request = {42}, .challenge = {17}, .ssid = "lab"};

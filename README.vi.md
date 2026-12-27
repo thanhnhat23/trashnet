@@ -68,7 +68,11 @@ Nếu AC đã lưu mạng, bật chia sẻ và hai mạch dùng cùng khóa ghé
 
 - **AC bật trước** — CAM gửi yêu cầu trên các kênh khi khởi động. AC trả lời trên kênh router.
 - **CAM bật trước** — CAM tiếp tục lắng nghe cả khi đang phát mạng cài đặt. Khi khởi động, AC chủ động gửi đề nghị đồng bộ.
-- **Chưa ghép được** — kiểm tra thông báo ở Thiết bị, rồi khởi động lại CAM khi AC đã trực tuyến. Xác nhận đã lưu Wi-Fi và kết nối thành công tới router là hai bước riêng.
+- **CAM chưa vào Wi-Fi** — giữ AC đang chạy. Nếu chưa lưu mạng, CAM mở trang cài đặt sau khi thử đồng bộ. Nếu đã lưu mạng, CAM phát Wi-Fi cài đặt sau 4 lần ngắt kết nối hoặc 20 giây chưa nhận IP, tùy điều kiện nào đến trước.
+
+Trong môi trường tin cậy, dùng điện thoại kết nối `TrashNet-CAM-XXXX`, chọn giữ kết nối dù không có Internet. Mở http://192.168.4.1 và nhập cùng mạng 2,4 GHz với AC. Nếu CAM đang kết nối được mạng cũ, vào mạng đó và mở http://trashnet-cam.local để đổi Wi-Fi.
+
+Sau khi lưu, CAM khởi động lại và ưu tiên mạng vừa nhập. Điểm phát cài đặt tắt khi CAM nhận IP. Từ lần bật tiếp theo, CAM lại đồng bộ với AC. Kiểm tra đèn Cam trên Studio sau khi điện thoại trở về mạng chính.
 
 Lần đầu, kết nối `TrashNet-ACTUATOR-XXXX`, mở http://192.168.4.1 và lưu Wi-Fi 2,4 GHz trên AC trong môi trường tin cậy. Khi AC đang rảnh, giữ BOOT 5 giây rồi thả để mở lại trang cài đặt. Xóa flash sẽ mất cấu hình đã lưu. Xem [hướng dẫn nạp, bảo quản khóa và sơ đồ nối dây](README.md#wi-fi).
 

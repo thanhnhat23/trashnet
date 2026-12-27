@@ -33,3 +33,12 @@ static inline bool sync_enabled(bool camera, char preference) {
     /* '0' is the old "already sent" flag. Only an explicit opt-out disables sharing. */
     return !camera && preference != 'x';
 }
+
+/* Only the first boot after a direct camera save bypasses the actuator. */
+static inline bool camera_accepts_sync(bool manual_boot, bool setup_client) {
+    return !manual_boot && !setup_client;
+}
+
+static inline bool camera_needs_ap(bool online, bool ap_active, int failures, bool expired) {
+    return !online && !ap_active && (failures >= 4 || expired);
+}

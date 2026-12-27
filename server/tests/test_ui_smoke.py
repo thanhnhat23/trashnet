@@ -37,12 +37,15 @@ def test_wifi_setup_page(role):
         page.goto("http://localhost/")
         page.get_by_text("Lab").click()
         assert page.locator("#pair").is_visible() == (role == "actuator")
+        assert page.locator("#manual").is_visible() == (role == "cam")
         page.fill("#pw", "test-only")
         page.click("#go")
         page.wait_for_selector("#msg.ok")
         assert sent[0]["ssid"] == "Lab"
         if role == "actuator":
             assert sent[0]["sync"] and "camera" in page.inner_text("#msg")
+        else:
+            assert sent[0]["sync"] is False
         browser.close()
 
 

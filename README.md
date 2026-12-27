@@ -152,7 +152,13 @@ sequenceDiagram
     C->>W: Join directly
 ```
 
-Both power orders are supported by the [firmware](firmware/tn_common/wifi_sync.c). The camera makes up to two passes across channels 1–13. A matching configuration avoids a flash write and reboot. Each board keeps its own API key and server settings. **Camera saved Wi-Fi settings** confirms storage. Check the Cam indicator separately for connectivity. If the exchange is missed, restart the camera with the actuator online. For independent setup, turn sharing off and use `TrashNet-CAM-XXXX`.
+Both power orders are supported by the [firmware](firmware/tn_common/wifi_sync.c). The camera makes up to two passes across channels 1–13. A matching configuration avoids a flash write and reboot. Each board keeps its own API key and server settings. **Camera saved Wi-Fi settings** confirms storage. Check the Cam indicator separately for connectivity.
+
+**If the camera cannot join Wi-Fi**, leave the actuator running. With no saved network the camera opens setup after trying to sync. With saved credentials it opens setup after four disconnects or 20 seconds without an IP address, whichever comes first.
+
+1. Join `TrashNet-CAM-XXXX` on a phone in a trusted environment. Stay connected even if the phone reports no internet.
+2. Open http://192.168.4.1 and enter the same 2.4 GHz network as the actuator. If the camera already joined a different working network, open http://trashnet-cam.local on that network instead.
+3. Save and reconnect the phone to the router. The camera uses the manual settings for this restart. Normal sharing resumes on the next reboot. The setup hotspot closes when the camera gets an IP address.
 
 <details>
 <summary>Actuator wiring and first calibration</summary>
