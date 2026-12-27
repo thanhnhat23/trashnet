@@ -1,6 +1,10 @@
 #pragma once
 /* Pure motion maths (no ESP-IDF dependency) so it can be unit-tested on the host. */
 #include <stdint.h>
+#include <stdbool.h>
+
+typedef struct { int bin; bool locked; } tn_boot_position_t;
+tn_boot_position_t tn_boot_position(const char *saved);
 
 #define TN_ANGLE_MIN 0
 #define TN_ANGLE_MAX 180

@@ -509,6 +509,11 @@ class Orchestrator:
                 st = await self._status(max_age=0)
                 if not st.get("online"):
                     raise DeviceError("actuator status unavailable")
+                if st.get("tray_lost"):
+                    result["error"], info["state"] = "needs_home", "error"
+                    if self.auto:
+                        self.set_auto(False)
+                    return
                 if self._bin_full(st, result["bin"]):
                     code, data = 409, {"error": "bin_full"}
                     break
@@ -549,7 +554,12 @@ class Orchestrator:
             self.pending = {**result, "dispatch": {**info, "state": "pending"}}
             self.c.bus.publish("result", self.pending)
             self._set("wait", job_id=result["job_id"])
-            result["job_done"] = await self._wait_job(result["job_id"])
+            # The board can restart between the preflight check and acceptance.
+            baseline = {"boot_id": data["boot_id"]} if data.get("boot_id") else st
+            result["job_done"] = await self._wait_job(result["job_id"], baseline, result)
+            if result.get("error") == "actuator_restarted":
+                info["state"] = "error"
+                return
             info["state"] = "done" if result["job_done"] else "timeout"
             if result["job_done"]:
                 unresolved = False
@@ -609,11 +619,11 @@ class Orchestrator:
                 return {}
             if st.get("scale_bin"):
                 st["bin_value_vnd"] = self._bin_value(st)
-            uptime = st.get("uptime")
-            if isinstance(uptime, (float, int)):
-                if uptime < getattr(self, "_last_uptime", 0):
-                    log.warning("actuator uptime reset: %s -> %s", self._last_uptime, uptime)
-                self._last_uptime = uptime
+            previous = getattr(self, "_last_boot", {})
+            if self._restarted(previous, st):
+                log.warning("actuator restarted: uptime %s -> %s boot=%s reason=%s",
+                            previous.get("uptime"), st.get("uptime"), st.get("boot_id"), st.get("reset_reason"))
+            self._last_boot = st
             if time.monotonic() - start > 0.8:
                 log.warning("slow actuator status %.2fs step=%s rssi=%s", time.monotonic() - start,
                             st.get("step"), st.get("rssi"))
@@ -656,7 +666,14 @@ class Orchestrator:
         self._act_evt.set()
         self._act_evt = asyncio.Event()
 
-    async def _wait_job(self, job_id: str) -> bool:
+    @staticmethod
+    def _restarted(before: dict, after: dict) -> bool:
+        if before.get("boot_id") and after.get("boot_id"):
+            return before["boot_id"] != after["boot_id"]
+        old, new = before.get("uptime"), after.get("uptime")
+        return isinstance(old, (int, float)) and isinstance(new, (int, float)) and new < old
+
+    async def _wait_job(self, job_id: str, baseline: dict, result: dict) -> bool:
         timeout = float(self.c.cfg.get("job_timeout_sec"))
         deadline = time.monotonic() + timeout
         self._fast_until = deadline           # monitor polls every 250 ms while the job runs
@@ -670,7 +687,13 @@ class Orchestrator:
                 except asyncio.TimeoutError:     # monitor not running (tests, no SSE): poll ourselves
                     st = await self._status(max_age=0)
                     await asyncio.sleep(0.25)
-                if st.get("job_id") == job_id and st.get("job_done") is True:
+                if self._restarted(baseline, st):
+                    result.update(error="actuator_restarted", reset_reason=st.get("reset_reason") or "unknown")
+                    log.warning("job %s interrupted by actuator restart: %s", job_id, result["reset_reason"])
+                    return False
+                if st.get("job_id") != job_id:
+                    continue
+                if st.get("job_done") is True:
                     self._done_status = st   # carries last_item_g / last_item_job of this very job
                     return True
                 if st.get("step") and st["step"] != step:

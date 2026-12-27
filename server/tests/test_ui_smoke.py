@@ -219,6 +219,39 @@ def test_english_live_weight_and_value(env):
         browser.close()
 
 
+def test_actuator_restart_on_live(env, monkeypatch):
+    from playwright.sync_api import expect
+    st = env.devices.state
+    read = env.container.act.status
+
+    async def status():
+        data = await read()
+        if st.actions:
+            return dict(data, boot_id="B", reset_reason="brownout", job_id="", job_done=True,
+                        state="idle", step="home", tray_lost=True, position=0)
+        return dict(data, boot_id="A")
+
+    monkeypatch.setattr(env.container.act, "status", status)
+    with sync_playwright() as p:
+        browser = p.chromium.launch(channel=os.environ.get("TN_BROWSER_CHANNEL"))
+        page = browser.new_page()
+        page.goto(f"http://127.0.0.1:{env.port}/", wait_until="domcontentloaded")
+        page.get_by_text("Chụp khay trống").click()
+        page.wait_for_selector(".toast")
+        st.object, st.color = True, BLUE
+        page.get_by_text("Chụp & phân loại").click()
+        expect(page.locator(".disp.bad")).to_contain_text("brownout", timeout=12000)
+        page.reload(wait_until="domcontentloaded")
+        expect(page.locator(".disp.bad")).to_contain_text("brownout")
+        page.click("#languageToggle")
+        expect(page.locator(".disp.bad")).to_contain_text("Actuator restarted")
+        page.click('#nav a[href="#/devices"]')
+        expect(page.get_by_text("Last reset: brownout")).to_be_visible()
+        expect(page.get_by_text("Alignment required", exact=True)).to_be_visible()
+        assert len(st.actions) == 1
+        browser.close()
+
+
 def test_ui_flow(env):
     errors = []
     with sync_playwright() as p:

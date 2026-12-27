@@ -4,7 +4,27 @@
 #include "actuator.h"
 #include "cJSON.h"
 #include "esp_http_server.h"
+#include "esp_random.h"
+#include "esp_system.h"
 #include "tn_common.h"
+
+static char boot_id[9];
+
+static const char *reset_reason(void) {
+    switch (esp_reset_reason()) {
+    case ESP_RST_POWERON: return "power_on";
+    case ESP_RST_EXT: return "external";
+    case ESP_RST_SW: return "software";
+    case ESP_RST_PANIC: return "panic";
+    case ESP_RST_INT_WDT: return "interrupt_watchdog";
+    case ESP_RST_TASK_WDT: return "task_watchdog";
+    case ESP_RST_WDT: return "watchdog";
+    case ESP_RST_BROWNOUT: return "brownout";
+    case ESP_RST_DEEPSLEEP: return "deep_sleep";
+    case ESP_RST_SDIO: return "sdio";
+    default: return "unknown";
+    }
+}
 
 static const char *state_name(tn_state_t s) {
     static const char *n[] = {"idle", "moving", "dumping", "lid", "error"};
@@ -30,9 +50,9 @@ static esp_err_t status_get(httpd_req_t *r) {
     if (s.scale_ok) snprintf(w, sizeof w, "%.1f", s.weight_g10 / 10.0); else strcpy(w, "null");   /* never a made-up number */
     if (s.last_item_job[0] && s.last_item_ok) snprintf(it, sizeof it, "%.1f", s.last_item_g10 / 10.0); else strcpy(it, "null");
     snprintf(b, sizeof b,
-        "{%s,\"state\":\"%s\",\"job_id\":\"%s\",\"job_done\":%s,\"step\":\"%s\",\"position\":%d,\"cycles_since_home\":%d,"
+        "{%s,\"boot_id\":\"%s\",\"reset_reason\":\"%s\",\"state\":\"%s\",\"job_id\":\"%s\",\"job_done\":%s,\"step\":\"%s\",\"position\":%d,\"cycles_since_home\":%d,"
         "\"dist_full_cm\":%s,\"dist_lid_cm\":%s,\"bin1_full\":%s,\"lid_detected\":%s,\"lid_open\":%s,\"needs_home\":%s,\"tray_lost\":%s,\"last_move\":{\"from\":%d,\"to\":%d,\"deg\":%d,\"ms\":%d},\"fill_cm\":[%s,%s,%s,%s],\"full\":[%s,%s,%s,%s],\"weight_g\":%s,\"scale_ok\":%s,\"scale_stable\":%s,\"scale_cal\":%s,\"scale_raw\":%d,\"last_item_g\":%s,\"last_item_job\":\"%s\",\"scale_bin\":%d,\"lid_bin\":%d,\"vbus_mv\":0,\"calib_ver\":%d,\"calib_saved\":%s,\"scale_saved\":%s,\"scale_rev\":%d}",
-        c, state_name(s.state), s.job_id, s.job_done ? "true" : "false", s.step, s.position, s.cycles_since_home,
+        c, boot_id, reset_reason(), state_name(s.state), s.job_id, s.job_done ? "true" : "false", s.step, s.position, s.cycles_since_home,
         df, dl, s.bin1_full ? "true" : "false", s.lid_detected ? "true" : "false", s.lid_open ? "true" : "false", s.needs_home ? "true" : "false", s.tray_lost ? "true" : "false",
         s.last_from, s.last_to, s.last_deg, s.last_ms,
         fill[1], fill[2], fill[3], fill[4],
@@ -56,7 +76,8 @@ static int jint(cJSON *j, const char *k, int def) {
 
 static esp_err_t job_reply(httpd_req_t *r, int rc, const char *id) {
     char b[64];
-    if (rc == 0) { snprintf(b, sizeof b, "{\"job_id\":\"%s\"}", id); httpd_resp_set_status(r, "202 Accepted"); return tn_send_json(r, b); }
+    if (rc == 0) { snprintf(b, sizeof b, "{\"job_id\":\"%s\",\"boot_id\":\"%s\"}", id, boot_id); httpd_resp_set_status(r, "202 Accepted"); return tn_send_json(r, b); }
+    if (rc == -5) return tn_send_err(r, "500 Internal Server Error", "position_storage");
     if (rc == -1) { snprintf(b, sizeof b, "{\"error\":\"busy\",\"job_id\":\"%s\"}", id); httpd_resp_set_status(r, "409 Conflict"); return tn_send_json(r, b); }
     if (rc == -3) { httpd_resp_set_status(r, "409 Conflict"); return tn_send_json(r, "{\"error\":\"needs_home\"}"); }
     if (rc == -4) { httpd_resp_set_status(r, "409 Conflict"); return tn_send_json(r, "{\"error\":\"bin_full\"}"); }
@@ -90,7 +111,11 @@ static esp_err_t jog_post(httpd_req_t *r) {
     return job_reply(r, rc, id);
 }
 
-static esp_err_t home_post(httpd_req_t *r) { if (!tn_auth_ok(r)) return ESP_OK; act_set_home(); return tn_send_json(r, "{\"ok\":true}"); }
+static esp_err_t home_post(httpd_req_t *r) {
+    if (!tn_auth_ok(r)) return ESP_OK;
+    int rc = act_set_home();
+    return rc ? job_reply(r, rc, "") : tn_send_json(r, "{\"ok\":true}");
+}
 
 static esp_err_t calib_get(httpd_req_t *r) { char b[1024]; act_calib_to_json(b, sizeof b); return tn_send_json(r, b); }
 
@@ -161,6 +186,7 @@ static esp_err_t servo_post(httpd_req_t *r) {
 }
 
 void http_api_start(void) {
+    snprintf(boot_id, sizeof boot_id, "%08lx", (unsigned long)esp_random());
     httpd_config_t c = HTTPD_DEFAULT_CONFIG();
     c.max_uri_handlers = 20; c.stack_size = 6144; c.lru_purge_enable = true;
     httpd_handle_t h;

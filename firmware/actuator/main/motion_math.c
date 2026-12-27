@@ -1,5 +1,10 @@
 #include "motion_math.h"
 
+tn_boot_position_t tn_boot_position(const char *saved) {
+    int bin = saved && saved[0] >= '1' && saved[0] <= '4' && !saved[1] ? saved[0] - '0' : 0;
+    return (tn_boot_position_t){bin, bin != 1};
+}
+
 int tn_clamp_angle(int a) { return a < TN_ANGLE_MIN ? TN_ANGLE_MIN : (a > TN_ANGLE_MAX ? TN_ANGLE_MAX : a); }
 
 int tn_angle_to_pulse_us(int angle) { return 500 + tn_clamp_angle(angle) * 1950 / 180; }

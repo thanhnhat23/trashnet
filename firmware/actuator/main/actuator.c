@@ -31,7 +31,7 @@ static tn_calib_t g_cal = {
     .lid_hold_ms = 2500, .lid_quiet_ms = 800,
 };
 static SemaphoreHandle_t g_lock;
-static tn_snapshot_t g_snap = {.position = 1, .step = "home", .job_done = true};
+static tn_snapshot_t g_snap = {.step = "idle", .job_done = true};
 static QueueHandle_t g_q;
 typedef struct { int kind, bin, a, b; char id[9]; } job_t;
 static int64_t g_last_end_ms;
@@ -200,13 +200,13 @@ static void lid_move(bool open) {
     xSemaphoreGive(g_lock);
 }
 
-static void goto_bin(int bin) {
+static void goto_bin(int bin, bool final) {
     tn_segment_t seg[3];
     int from = g_snap.position;
     int n = tn_plan_rotation(&g_cal.tray, from, bin, seg);
     if (n <= 0) return;
     set_state(ST_MOVING, "rotate");
-    tn_nvs_set_str("tray_pos", "?");   /* if power drops mid-move the position is unknown at next boot */
+    /* submit persisted '?' before accepting the first turn. */
     int64_t t0 = esp_timer_get_time();
     for (int i = 0; i < n; i++) run_segment(&seg[i]);
     xSemaphoreTake(g_lock, portMAX_DELAY);
@@ -215,7 +215,12 @@ static void goto_bin(int bin) {
     g_snap.position = bin;
     xSemaphoreGive(g_lock);
     char p[2] = {(char)('0' + bin), 0};
-    tn_nvs_set_str("tray_pos", p);
+    /* Keep the marker across a sort until the tray returns. */
+    if (final && tn_nvs_set_str("tray_pos", p) != ESP_OK) {
+        xSemaphoreTake(g_lock, portMAX_DELAY);
+        g_snap.tray_lost = g_snap.needs_home = true;
+        xSemaphoreGive(g_lock);
+    }
 }
 
 /* ---------- scale (HX711 load cell) ---------- */
@@ -528,14 +533,14 @@ static void run_sort(int bin) {
         set_state(ST_MOVING, "preweigh");
         w0_ok = scale_wait_stable(1500, false, &w0);
     }
-    goto_bin(bin);
+    goto_bin(bin, bin == 1);
     if (bin == lid_bin) lid_move(true);
     vTaskDelay(pdMS_TO_TICKS(g_cal.lid_settle_ms));
     dump_cycle();
     if (bin == lid_bin) lid_move(false);
     if (bin == scale_bin) weigh_item(w0, w0_ok);
     if (bin == lid_bin) measure_here();   /* the other bins have no distance sensor (bin 2 is weighed above) */
-    goto_bin(1);   /* no-op when already at bin 1 */
+    goto_bin(1, true);   /* no-op when already at bin 1 */
     xSemaphoreTake(g_lock, portMAX_DELAY);
     if (++g_snap.cycles_since_home >= HOME_EVERY_CYCLES) g_snap.needs_home = true;   /* open-loop drift: ask for a re-home */
     xSemaphoreGive(g_lock);
@@ -548,7 +553,7 @@ static void worker(void *arg) {
         strcpy(g_cur_id, j.id);
         switch (j.kind) {
         case K_SORT: run_sort(j.bin); break;
-        case K_ROTATE: goto_bin(j.bin); break;
+        case K_ROTATE: goto_bin(j.bin, true); break;
         case K_DUMP: dump_cycle(); break;
         case K_LID:
             lid_move(j.a);
@@ -597,8 +602,11 @@ static void panel_note(int kind, int bin, int a) {
 
 static int submit(int kind, int bin, int a, int b, char id[9]) {
     if (kind <= K_ROTATE && (bin < 1 || bin > 4)) return -2;
-    if (kind <= K_ROTATE && g_snap.tray_lost) return -3;
     xSemaphoreTake(g_lock, portMAX_DELAY);
+    if (kind <= K_ROTATE && g_snap.tray_lost) {
+        xSemaphoreGive(g_lock);
+        return -3;
+    }
     if (!g_snap.job_done || g_snap.state != ST_IDLE || (g_snap.lid_open && kind != K_LID)) {
         strcpy(id, g_snap.job_id);
         xSemaphoreGive(g_lock);
@@ -607,6 +615,19 @@ static int submit(int kind, int bin, int a, int b, char id[9]) {
     if (kind == K_SORT && g_snap.full[bin]) {
         xSemaphoreGive(g_lock);
         return -4;
+    }
+    bool manual = kind == K_JOG || (kind == K_ANGLE && a == CH_TRAY);
+    bool turns = (kind == K_SORT && (bin != 1 || g_snap.position != 1)) ||
+                 (kind == K_ROTATE && bin != g_snap.position);
+    if (manual || turns) {
+        if (tn_nvs_set_str("tray_pos", "?") != ESP_OK) {
+            xSemaphoreGive(g_lock);
+            return -5;
+        }
+    }
+    if (manual) {
+        g_snap.position = 0;
+        g_snap.tray_lost = g_snap.needs_home = true;
     }
     job_t j = {.kind = kind, .bin = bin, .a = a, .b = b};
     new_id(j.id);
@@ -628,11 +649,19 @@ int act_submit_jog(int dir, int ms, char id[9]) { return submit(K_JOG, 1, dir, m
 int act_submit_angle(int ch, int angle, char id[9]) { return submit(K_ANGLE, 1, ch, angle, id); }
 
 /* ---------- calibration helpers ---------- */
-void act_set_home(void) {
+int act_set_home(void) {
     xSemaphoreTake(g_lock, portMAX_DELAY);
+    if (!g_snap.job_done || g_snap.state != ST_IDLE) {
+        xSemaphoreGive(g_lock);
+        return -1;
+    }
+    if (tn_nvs_set_str("tray_pos", "1") != ESP_OK) {
+        xSemaphoreGive(g_lock);
+        return -5;
+    }
     g_snap.position = 1; g_snap.cycles_since_home = 0; g_snap.needs_home = false; g_snap.tray_lost = false;
     xSemaphoreGive(g_lock);
-    tn_nvs_set_str("tray_pos", "1");
+    return 0;
 }
 /* Calibration aid: hold the pulse ~1.2 s so the drift can be seen, then cut the PWM so the tray cannot creep. */
 void act_set_neutral(int us) {
@@ -649,9 +678,9 @@ void act_start(void) {
     servo_write_pulse(CH_TRAY, 1500);
     load_calib();
     char tp[8];
-    if (tn_nvs_get_str("tray_pos", tp, sizeof tp) != ESP_OK || tp[0] == '?') {
-        g_snap.tray_lost = g_snap.needs_home = true;   /* first boot or reset during a move: the user must align the tray and set Home */
-    }
+    tn_boot_position_t boot = tn_boot_position(tn_nvs_get_str("tray_pos", tp, sizeof tp) == ESP_OK ? tp : NULL);
+    g_snap.position = boot.bin;
+    g_snap.tray_lost = g_snap.needs_home = boot.locked;
     servo_write_pulse(CH_TRAY, g_cal.tray.neutral_us);
     servo_write_pulse(CH_DUMP, tn_angle_to_pulse_us(g_cal.dump_rest));
     servo_write_pulse(CH_LID, tn_angle_to_pulse_us(g_cal.lid_rest));

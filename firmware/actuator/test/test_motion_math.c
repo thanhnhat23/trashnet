@@ -17,6 +17,15 @@ static double travel(const tn_tray_cal_t *c, const tn_segment_t *s) {
 }
 
 int main(void) {
+    for (int i = 0; i < 256; ++i) {
+        char saved[] = {(char)i, 0};
+        tn_boot_position_t p = tn_boot_position(saved);
+        assert(p.bin == (i >= '1' && i <= '4' ? i - '0' : 0));
+        assert(p.locked == (i != '1'));
+    }
+    assert(tn_boot_position(NULL).locked);
+    assert(tn_boot_position("10").locked);
+    assert(tn_boot_position("3?").bin == 0);
     tn_tray_cal_t c = cal();
     assert(tn_angle_to_pulse_us(0) == 500);                            /* full 0..180 range */
     assert(tn_angle_to_pulse_us(90) == 500 + 90 * 1950 / 180);

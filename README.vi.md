@@ -11,7 +11,7 @@ Với nhóm phát triển, khó khăn tiếp theo là tìm nguyên nhân khi rá
 
 | Ảnh khác nhau trong bộ dữ liệu | Lớp nhận diện | Ngăn chứa | mAP50 trên 98 ảnh camera | Kiểm thử phần mềm |
 |---:|---:|---:|---:|---:|
-| 5.528 | 6 | 4 | 95,55% | 157/157 đạt |
+| 5.528 | 6 | 4 | 95,55% | 162/162 đạt |
 
 ## Hệ thống hoạt động như thế nào?
 
@@ -150,7 +150,9 @@ Thời gian chỉ tính một lần gọi bộ phát hiện sau 5 lượt làm n
 
 ## Kiểm thử hệ thống
 
-Cả 157 bài kiểm thử Python và trình duyệt đều đạt. Một bài kiểm tra đủ 7.776 cách sắp xếp 5 khung hình từ 6 tình huống đầu vào. Các bài kiểm tra cân xác nhận rằng lấy vật ra hoặc đổi đơn giá không làm thay đổi tổng đã lưu. Chrome kiểm tra cả hai ngôn ngữ, vị trí cảm biến, kết quả dài và trường hợp mất tín hiệu.
+Nếu AC khởi động lại giữa lượt, server dừng chờ, tắt Auto và không gửi lại lệnh. Xem **Thiết bị → Lần khởi động gần nhất** để biết nguyên nhân do AC báo. Nếu mâm dừng ở ngăn khác hoặc mất vị trí, dùng nút nhích mâm để căn đúng ngăn 1 rồi mới bấm **Đặt làm Home**. Trong lúc chờ căn mâm, AC khóa lệnh phân loại và quay đến ngăn.
+
+Cả 162 bài kiểm thử Python và trình duyệt đều đạt. Một bài kiểm tra đủ 7.776 cách sắp xếp 5 khung hình từ 6 tình huống đầu vào. Các bài kiểm tra cân xác nhận rằng lấy vật ra hoặc đổi đơn giá không làm thay đổi tổng đã lưu. Chrome kiểm tra cả hai ngôn ngữ, vị trí cảm biến, kết quả dài, mất tín hiệu và cảnh báo khi AC khởi động lại.
 
 Bốn chương trình kiểm thử C đều đạt và cả hai firmware đã biên dịch với ESP-IDF 5.4.4. Chưa thử trên mạch thật. Khi ngăn 2 dừng giữa chừng, kiểm tra trạng thái chờ cân trước khi kết luận mất mạng. Cần đối chiếu nhật ký server, RSSI, thời gian chạy và nguyên nhân reset của AC trong cùng lượt để xác định lỗi.
 

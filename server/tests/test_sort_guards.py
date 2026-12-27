@@ -107,6 +107,53 @@ def test_no_command_without_fresh_checks(env, monkeypatch, failure):
         assert not env.client.get("/history").json()["items"]
 
 
+@pytest.mark.parametrize("before,after", [
+    ({"uptime": 300}, {"uptime": 4}),
+    ({"boot_id": "A", "uptime": 1}, {"boot_id": "B", "uptime": 5}),
+])
+def test_restart_during_sort(env, monkeypatch, before, after):
+    c = env.container
+    env.devices.state.object = True
+    c.detector = Detector(predict_fn=lambda *_: [(100, 75, 215, 165, .98, 0, "Paper")])
+    c.cfg.update({"auto_interval_sec": 30})
+    c.orch.set_auto(True)
+    action = AsyncMock(return_value=(202, {"job_id": "accepted"}))
+    monkeypatch.setattr(c.act, "action", action)
+
+    async def status():
+        if not action.await_count:
+            return before
+        return dict(after, job_id="", job_done=True, step="home", reset_reason="brownout")
+
+    monkeypatch.setattr(c.act, "status", status)
+    r = env.client.post("/sort/capture", json={}).json()
+    assert r["error"] == "actuator_restarted" and r["reset_reason"] == "brownout"
+    assert r["unconfirmed"] and not r["job_done"] and action.await_count == 1
+    assert not c.orch.auto and not c.cfg.get("auto_enabled") and not c.orch.pending
+    assert env.client.get("/history/stats").json()["total"] == 0
+
+
+def test_lost_tray_blocks_dispatch(env, monkeypatch):
+    c = env.container
+    c.orch.set_auto(True)
+    monkeypatch.setattr(c.act, "status", AsyncMock(return_value={"tray_lost": True, "position": 3}))
+    action = AsyncMock()
+    monkeypatch.setattr(c.act, "action", action)
+    result = {"bin": 3}
+    asyncio.run(c.orch._dispatch(result, None))
+    assert result["error"] == "needs_home" and not c.orch.auto
+    action.assert_not_awaited()
+
+
+def test_unrelated_step_is_ignored(monkeypatch):
+    orch = Orchestrator(SimpleNamespace(cfg={"job_timeout_sec": 5}, bus=Mock()))
+    statuses = [{"job_id": "", "job_done": True, "step": "home"},
+                {"job_id": "wanted", "job_done": True}]
+    monkeypatch.setattr(orch, "_status", AsyncMock(side_effect=statuses))
+    assert asyncio.run(orch._wait_job("wanted", {}, {}))
+    orch.c.bus.publish.assert_not_called()
+
+
 def test_transient_status_loss_during_motion_does_not_resend(env, monkeypatch):
     c = env.container
     st = env.devices.state

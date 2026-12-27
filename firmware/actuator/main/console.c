@@ -115,8 +115,8 @@ static void console_task(void *arg) {
             printf("\n>>> [KEY j] Nhich tho +90 do (+%d ms)\n", cal.tray.t90_fwd_ms);
             act_submit_jog(1, cal.tray.t90_fwd_ms, id);
         } else if (c == '0') {
-            act_set_home();
-            printf("\n>>> [KEY 0] DA DAT VI TRI HIEN TAI LAM HOME (Ngan 1)\n");
+            if (act_set_home() == 0) printf("\n>>> [KEY 0] DA DAT VI TRI HIEN TAI LAM HOME (Ngan 1)\n");
+            else printf("\n>>> [KEY 0] Khong the dat Home: dang ban hoac loi luu\n");
         } else if (c == 'x' || c == 'X') {
             printf("\n>>> [KEY x] DUNG KHAN CAP / THA LONG TAT CA SERVO (Tat PWM)\n");
             servo_off(CH_DUMP); servo_off(CH_TRAY); servo_off(CH_LID);

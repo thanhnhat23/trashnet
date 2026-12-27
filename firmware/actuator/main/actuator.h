@@ -94,5 +94,5 @@ int act_scale_set(int32_t offset, float factor, bool cal);
 int act_scale_cal(int grams);
 void hx711_init(void);
 bool hx711_read(int32_t *raw);   /* false when not ready or saturated */
-void act_set_home(void);
+int act_set_home(void);
 void act_set_neutral(int us);

@@ -11,7 +11,7 @@ For teams testing the prototype, a second question matters. When an item goes to
 
 | Distinct images | Waste classes | Physical bins | mAP50 on 98 camera images | Software tests |
 |---:|---:|---:|---:|---:|
-| 5,528 | 6 | 4 | 95.55% | 157/157 passed |
+| 5,528 | 6 | 4 | 95.55% | 162/162 passed |
 
 ## How the system works
 
@@ -110,7 +110,7 @@ The [bin definitions](shared/labels.json) describe this prototype's mechanical l
 
 - **Align the tray.** Center bin 1, set Home in Devices and select **Capture empty tray** with both lower edges visible. This saves a fixed rim measurement. The slow background refresh leaves that measurement unchanged. Repeat after adjusting the camera mount.
 - **Check the framing.** The default maximum box area is 90%. Existing installations keep their saved limit. Leave space around large sheets, masks and plastic items. A weak Plastic prediction below 0.25 is ignored when its box reaches within 1% of the top, bottom and either side.
-- **If Auto pauses for alignment**, check bin 1, correct the position and set Home before enabling Auto again. Manual controls remain available. The actuator's periodic reminder after 20 cycles is advisory.
+- **After an actuator restart**, check **Devices → Last reset**. A new boot ID ends the pending wait and pauses Auto. If the tray stopped away from Home or its position is unknown, use the jog controls to align bin 1 before selecting **Set home**. The board blocks sorting and rotation until then. The periodic reminder after 20 cycles is advisory.
 - **Watch for an unconfirmed command.** A lost acknowledgement or a job timeout switches Auto off, including after a server restart. Check the tray and actuator before starting another cycle. Live shows the failure and the server logs it. Only a matching job ID with confirmed completion adds a new history record. Older records are unchanged. Completion confirms the board finished its sequence. It cannot prove the item fell.
 - **Wait for live status.** Studio disables capture and manual motion on the Live page when updates stop. Controls return after a fresh server snapshot. The flash switch changes only after the camera confirms the request.
 - **Check camera power.** A camera that reports a brownout reset starts with the flash off and waits 1.5 seconds before starting Wi-Fi. Studio shows the reset warning when it receives the camera heartbeat. This requires the updated camera firmware. Repeated resets still require a physical power check.
@@ -292,7 +292,7 @@ On Linux or WSL with GCC, run `sh firmware/actuator/test/run_host_tests.sh`.
 
 | Check | Evidence |
 |---|---|
-| Python and browser tests | 157 passed. One voting test checks all 7,776 five-frame sequences from six input cases. Simulated devices cover rim drift, occlusion, dropped replies and job timeouts. Scale tests verify that removing items or changing rates leaves historical totals intact. Chrome checks both languages, sensor placement, long predictions, signal loss and recovery after reload. |
+| Python and browser tests | 162 passed. One voting test checks all 7,776 five-frame sequences from six input cases. Simulated devices cover rim drift, occlusion, dropped replies, actuator restarts and job timeouts. Scale tests verify that removing items or changing rates leaves historical totals intact. Chrome checks both languages, sensor placement, long predictions, signal loss and recovery after reload. |
 | Host C tests | Four programs passed for motion, scale, panel and pairing logic. |
 | Firmware | Both targets built with ESP-IDF 5.4.4. |
 | Physical bench | Pending. Test both boot orders, wrong pairing key, changed credentials, router loss, an upright battery with a shadow, removal during inference and servo travel under load. Record board and server timestamps together. |

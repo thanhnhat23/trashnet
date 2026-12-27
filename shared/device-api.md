@@ -55,7 +55,8 @@ The camera also includes `brownout_boot` in its heartbeat. It reports the reset 
 
 ```json
 {"role":"actuator","id":"..","fw":"..","state":"idle|moving|dumping|lid|error",
- "job_id":"a1b2","job_done":true,"step":"home","position":1,"cycles_since_home":3,
+ "boot_id":"deaf1234","reset_reason":"power_on",
+ "job_id":"a1b2","job_done":true,"step":"idle","position":1,"cycles_since_home":3,
  "dist_full_cm":12.3,"dist_lid_cm":40.1,"bin1_full":false,"lid_detected":false,
  "needs_home":false,"tray_lost":false,"fill_cm":[null,null,12.3,null],"full":[false,false,false,false],
  "weight_g":42.5,"scale_ok":true,"scale_stable":true,"scale_cal":true,"scale_raw":123456,
@@ -95,7 +96,7 @@ The camera also includes `brownout_boot` in its heartbeat. It reports the reset 
 
 ## Layout and sort job (`POST /action`)
 
-The server expects a nonempty string `job_id` on acceptance. It counts a sort only after observing the same ID with `job_done: true`. If the acknowledgement is lost or completion times out, Auto switches off. Check the physical tray before resuming.
+Accepted jobs include a nonempty `job_id` and a random per-boot `boot_id`. The server only accepts progress and completion for that job. A different boot ID interrupts the wait even if the job IDs match. Older boards fall back to a decrease in uptime. A lost acknowledgement, restart or timeout pauses Auto without replaying the command. Check the physical tray before resuming. The actuator reports the ESP-IDF reset reason in `reset_reason` on every status read.
 
 Four bins around the dump column. Tray angle from bin 1 (`+` = forward): **bin 1 = 0 (front), bin 2 = +90 (right), bin 3 = -90 (left), bin 4 = +180 (back)**.
 (`bin4_dir = -1` reaches bin 4 by -180 instead.) A move is the difference of absolute angles, so the tray never turns more than half a turn
@@ -115,7 +116,6 @@ when `weight_g >= scale_full_g` (release at 200 g below).
 
 `step` in `/status` shows the current phase. Every motion (sort, rotate, jog, servo tests, auto lid) is a job in one queue, so motion runs separately from HTTP status polling.
 CB1 `full[n]` = distance <= `full_cm` (default 3 cm); CB2 sits on the fixed lid of the lid bin and opens it (tray position does not matter) when distance <= `lid_cm` (default 3 cm).
-`needs_home` turns true after 20 sorts (open-loop drift). `tray_lost` turns true when power dropped during a move: sort/rotate answer `409 {"error":"needs_home"}` until
-the tray is jogged to bin 1 and `POST /home/set` is called.
+`needs_home` alone is a reminder after 20 sorts. At boot only a saved Home unlocks the tray. A saved bin 2–4 is a hint, and position 0 means unknown. The actuator sets `tray_lost` for either case and after a manual jog. Sort and rotate return `409 {"error":"needs_home"}` until the operator aligns bin 1 and calls `POST /home/set` while idle. This call returns 409 during a job and 500 if Home cannot be saved.
 
 Tray servo (continuous rotation): after every move the firmware holds the neutral pulse for 60 ms, then **cuts the PWM completely**, like the original firmware. Holding a neutral pulse that is slightly off-centre makes the tray creep forever.
