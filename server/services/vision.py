@@ -83,11 +83,48 @@ def letterbox(img: np.ndarray, size: int, fill: int = 114) -> np.ndarray:
     return canvas
 
 
+def _rim_lines(frame: np.ndarray) -> Optional[np.ndarray]:
+    """Rim angles and distances from center in normalized 800x600 coordinates."""
+    small = cv2.resize(frame, (800, 600), interpolation=cv2.INTER_AREA)
+    # The vertical left edge can remain visible after its diagonal leaves the frame.
+    edges = np.full((3, 2), np.nan)
+    longest = [20., 20., 35.]
+    detector = cv2.createLineSegmentDetector()
+    for side in (0, 1):
+        roi = small[360:, :216] if side == 0 else small[360:, -216:]
+        gray = cv2.cvtColor(roi, cv2.COLOR_BGR2GRAY)
+        # Stretch local contrast without comparing brightness to a saved image.
+        gray = cv2.addWeighted(gray, 1.6, gray, 0, 128 - 1.6 * float(np.median(gray)))
+        lines = detector.detect(gray)[0]
+        if lines is None:
+            return None
+        for x1, y1, x2, y2 in lines.reshape(-1, 4):
+            dx, dy = x2 - x1, y2 - y1
+            length = np.hypot(dx, dy)
+            if length < 20:
+                continue
+            angle = float(np.degrees(np.arctan2(dy, dx))) % 180
+            if side:
+                angle -= 180
+            edge = side
+            if side == 0 and 74 < angle <= 100 and max(x1, x2) < 100:
+                edge = 2
+            elif not 26 <= (angle if side == 0 else -angle) <= 74:
+                continue
+            if length < longest[edge]:
+                continue
+            x, y = x1 + (584 if side else 0) - 400, y1 + 60
+            distance = abs(x * dy - y * dx) / length
+            edges[edge], longest[edge] = (angle, distance), length
+    return edges if np.isfinite(edges[1, 0]) and np.isfinite(edges[[0, 2], 0]).any() else None
+
+
 class TrayReference:
     """Empty-tray reference image, refreshed slowly while the tray stays empty."""
 
     def __init__(self) -> None:
         self.gray: Optional[np.ndarray] = None
+        self._rim = None
 
     @property
     def ready(self) -> bool:
@@ -95,6 +132,27 @@ class TrayReference:
 
     def set(self, frame: np.ndarray) -> None:
         self.gray = to_gray(frame).astype(np.float32)
+        self._rim = _rim_lines(frame)
+
+    def misaligned(self, frame: np.ndarray) -> bool:
+        """A missing edge is inconclusive. Only explicit calibration moves the rim baseline."""
+        if self._rim is None:
+            return False
+        current = _rim_lines(frame)
+        if current is None:
+            return False
+        delta = current - self._rim
+        for left in (0, 2):
+            angles, offsets = delta[[left, 1]].T
+            if not np.isfinite(angles).all():
+                continue
+            # Require consistent rotation or large perpendicular displacement on both sides.
+            if (abs(angles.mean()) >= 7 and abs(angles[0] - angles[1]) <= 5
+                    and max(abs(offsets)) <= 32):
+                return True
+            if max(abs(angles)) <= 4 and min(abs(offsets)) >= 24:
+                return True
+        return False
 
     def update(self, frame: np.ndarray, alpha: float = 0.05) -> None:
         g = to_gray(frame).astype(np.float32)

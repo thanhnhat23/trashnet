@@ -33,7 +33,7 @@ DEFAULTS = {
     "presence_min_diff": 8,
     # anti false-detection on the tray background (detect mode)
     "det_min_area_frac": 0.004,   # a box smaller than this share of the frame is noise
-    "det_max_area_frac": 0.95,    # allow close-ups while rejecting nearly full-frame boxes
+    "det_max_area_frac": 0.90,    # allow close-ups while rejecting nearly full-frame boxes
     # active-learning pool: uncertain frames are saved for the next training round
     "al_pool": True,
     "al_pool_margin": 0.15,       # also save when the top-2 raw classes are closer than this

@@ -22,6 +22,7 @@ class Orchestrator:
         self.c = c  # container with cfg, bus, cam, act, classifier, history, ref
         self.state = "idle"
         self.auto = False
+        self.tray_misaligned = False
         self._lock = asyncio.Lock()
         self._status_lock = asyncio.Lock()
         self.last: Optional[dict] = None
@@ -40,12 +41,20 @@ class Orchestrator:
 
     def _set(self, state: str, **extra) -> None:
         self.state = state
-        self.c.bus.publish("sort", {"state": state, "auto": self.auto, **extra})
+        self.c.bus.publish("sort", {"state": state, "auto": self.auto,
+                                    "tray_misaligned": self.tray_misaligned, **extra})
 
     def set_auto(self, enabled: bool) -> None:
+        if enabled:
+            self.tray_misaligned = False
         self.auto = enabled
         self.c.cfg.update({"auto_enabled": enabled})
         self._set(self.state)
+
+    def _pause_for_alignment(self) -> None:
+        log.warning("Auto paused: check tray alignment and home position")
+        self.tray_misaligned = True
+        self.set_auto(False)
 
     # ---- reference ---------------------------------------------------
     async def set_reference(self) -> dict:
@@ -153,6 +162,10 @@ class Orchestrator:
         if frame.shape != last.shape or vision.tray_moving(last, frame):
             return False
         if (auto and not self.auto) or vision.hand_in_frame(frame):
+            return False
+        if auto and self.c.ref.misaligned(frame):
+            if self.c.ref.misaligned(last):
+                self._pause_for_alignment()
             return False
         # Stability alone cannot confirm presence (small items can disappear).
         if not result["box"]:
@@ -670,8 +683,16 @@ class Orchestrator:
                 continue
             try:
                 frame = await self._peek()
-                if frame is None or vision.hand_in_frame(frame):
+                if not self.auto or self._lock.locked() or frame is None or vision.hand_in_frame(frame):
                     streak, empty = 0, 0
+                    continue
+                if self.c.ref.misaligned(frame):
+                    streak = empty = 0
+                    # Require a fresh independent frame, even if the stream stalled.
+                    check = (await self._grab(1, None))[0]
+                    if (self.auto and not self._lock.locked() and not vision.hand_in_frame(check)
+                            and self.c.ref.misaligned(check)):
+                        self._pause_for_alignment()
                     continue
                 if detect_mode:
                     present = bool(await asyncio.to_thread(self._locate, frame, tray_only=True))
@@ -690,6 +711,7 @@ class Orchestrator:
             except DeviceError:
                 streak = 0
             except Exception:  # noqa: BLE001
+                streak = 0
                 log.exception("auto loop")
 
     @staticmethod

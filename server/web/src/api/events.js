@@ -34,7 +34,8 @@ function subscribe(touch) {
     store.set({
       connected: true,
       devices: Object.fromEntries(d.devices.map((x) => [x.role, x])),
-      sort: { state: d.state, auto: d.auto, step: d.state === 'wait' ? d.actuator?.step : null },
+      sort: { state: d.state, auto: d.auto, tray_misaligned: d.tray_misaligned,
+        step: d.state === 'wait' ? d.actuator?.step : null },
       result: d.result ?? null,
       actuator: d.actuator ?? null,
       model: d.model || null,

@@ -124,9 +124,11 @@ export function mount(root) {
     }
     const step = STEP_TEXT[s.sort.step] || s.sort.step;
     const STATE_TEXT = { capture: tr('chụp ảnh', 'capturing'), detect: tr('nhận diện', 'classifying'), classify: tr('nhận diện', 'classifying'), presence: tr('tìm vật', 'locating item'), verify: tr('kiểm tra lại khay', 'rechecking tray'), dispatch: tr('gửi lệnh', 'sending command'), wait: step || tr('chờ mâm', 'waiting for tray'), cooldown: tr('chờ lượt tiếp theo', 'waiting for next cycle') };
-    if (changed('state', [s.connected, s.sort.state, step, s.sort.reason])) {
+    if (changed('state', [s.connected, s.sort.state, step, s.sort.reason, s.sort.tray_misaligned])) {
       if (!s.connected) {
         stateLine.replaceChildren(StatusDot('bad', tr('Mất cập nhật trực tiếp. Đang kết nối lại…', 'Live updates lost. Reconnecting…')));
+      } else if (s.sort.tray_misaligned && s.sort.state === 'idle') {
+        stateLine.replaceChildren(StatusDot('warn', tr('Kiểm tra vị trí khay', 'Check tray alignment')));
       } else if (s.sort.reason === 'tray_obstructed') {
         stateLine.replaceChildren(StatusDot('warn', tr('Không xác nhận được vật trên khay. Đã hủy lệnh quay.', 'Item not confirmed. Rotation cancelled.')));
       } else {
@@ -152,8 +154,14 @@ export function mount(root) {
     }
     const full = (a?.full || []).map((f, i) => (f ? i + 1 : 0)).filter(Boolean);
     const brownout = s.devices.cam?.info?.brownout_boot;
-    if (!changed('alerts', [down, full, !!a?.tray_lost, brownout])) { /* unchanged */ } else {
+    if (!changed('alerts', [down, full, !!a?.tray_lost, !!a?.needs_home, s.sort.tray_misaligned, brownout])) { /* unchanged */ } else {
     const items = [];
+    if (s.sort.tray_misaligned) items.push(h('div', { class: 'alert' }, StatusDot('bad',
+      tr('Auto đã tạm dừng vì khay có dấu hiệu lệch. Kiểm tra vị trí ngăn 1 và đặt lại Home trong Thiết bị trước khi bật Auto.',
+        'Auto paused because the tray appears misaligned. Check bin 1 and set Home in Devices before restarting Auto.'))));
+    else if (a?.needs_home && !a.tray_lost) items.push(h('div', { class: 'alert' }, StatusDot('warn',
+      tr('Đến lượt kiểm tra vị trí ngăn 1. Nếu lệch, chỉnh lại Home trong Thiết bị.',
+        'Check alignment at bin 1. If needed, reset Home in Devices.'))));
     if (brownout) items.push(h('div', { class: 'alert' }, StatusDot('warn',
       tr('ESP32-CAM vừa khởi động lại do sụt áp. Kiểm tra nguồn camera.', 'ESP32-CAM restarted after a brownout. Check camera power.'))));
     if (down.length) {

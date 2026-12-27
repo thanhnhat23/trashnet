@@ -42,6 +42,7 @@ async def sort_auto(request: Request, body: AutoRequest):
 async def sort_state(request: Request):
     orch = tn(request).orch
     return {"state": orch.state, "auto": orch.auto, "last": orch.last,
+            "tray_misaligned": orch.tray_misaligned,
             "reference": tn(request).ref.ready}
 
 

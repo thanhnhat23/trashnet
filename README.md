@@ -11,7 +11,7 @@ For teams testing the prototype, a second question matters. When an item goes to
 
 | Distinct images | Waste classes | Physical bins | mAP50 on 98 camera images | Software tests |
 |---:|---:|---:|---:|---:|
-| 5,528 | 6 | 4 | 95.55% | 133/133 passed |
+| 5,528 | 6 | 4 | 95.55% | 154/154 passed |
 
 ## How the system works
 
@@ -68,7 +68,11 @@ The ESP32-CAM provides JPEG captures and an MJPEG stream. The PC runs [YOLO](ser
 
 ```mermaid
 flowchart TD
-    A[Auto observes an item twice or user selects Capture] --> B[Capture a burst and check sharpness]
+    T[Auto polls the tray] --> R{Two frames show rim drift?}
+    R -->|Yes| P[Pause Auto and check Home]
+    R -->|No| A[Observe an item twice]
+    A --> B[Capture a burst and check sharpness]
+    M[Manual capture] --> B
     B --> C[Detect objects and retry on a smaller region if needed]
     C -->|Empty or multiple items| H[Hold tray]
     C -->|One item| D[Vote by destination]
@@ -100,10 +104,18 @@ The [bin definitions](shared/labels.json) describe this prototype's mechanical l
 
 ### Before a demonstration
 
-- **Check the framing.** The default maximum box area is 95% to accommodate close-ups while rejecting boxes that cover nearly the entire image. Existing installations keep their saved limit. A weak Plastic prediction below 0.25 is ignored when its box reaches within 1% of the top, bottom and either side. This narrow rule can miss a real plastic item in that position. Center the item with a little space around it.
+- **Align the tray.** Center bin 1, set Home in Devices and select **Capture empty tray** with both lower edges visible. This saves a fixed rim measurement. The slow background refresh leaves that measurement unchanged. Repeat after adjusting the camera mount.
+- **Check the framing.** The default maximum box area is 90%. Existing installations keep their saved limit. Leave space around large sheets, masks and plastic items. A weak Plastic prediction below 0.25 is ignored when its box reaches within 1% of the top, bottom and either side.
+- **If Auto pauses for alignment**, check bin 1, correct the position and set Home before enabling Auto again. Manual controls remain available. The actuator's periodic reminder after 20 cycles is advisory.
 - **Watch for an unconfirmed command.** A lost acknowledgement or a job timeout switches Auto off, including after a server restart. Check the tray and actuator before starting another cycle. Live shows the failure and the server logs it. Only a matching job ID with confirmed completion adds a new history record. Older records are unchanged. Completion confirms the board finished its sequence. It cannot prove the item fell.
 - **Wait for live status.** Studio disables capture and manual motion on the Live page when updates stop. Controls return after a fresh server snapshot. The flash switch changes only after the camera confirms the request.
 - **Check camera power.** A camera that reports a brownout reset starts with the flash off and waits 1.5 seconds before starting Wi-Fi. Studio shows the reset warning when it receives the camera heartbeat. This requires the updated camera firmware. Repeated resets still require a physical power check.
+
+### How Studio detects tray drift
+
+The [rim check](server/services/vision.py) compares line angles and distances in the two lower corners. It looks for a consistent rotation averaging at least 7° or a shift of both edges by at least 24 pixels in an 800 × 600 view. Auto pauses only after two frames indicate drift. It also checks the latest frame before sending a command. A missing reference or an obscured edge leaves alignment unknown. The check never uses background brightness to decide whether a YOLO prediction is valid.
+
+In a local replay of one empty tray photo, the check flagged all eight simulated rotations of ±9°, ±10°, ±12° and ±15°. It left the five poses at 0°, ±2° and ±5° alone. The same results held at five brightness levels. Combining rotation and translation can move an edge outside the image. Of 96 combined poses, 29 triggered a warning, 29 lacked a usable edge pair and 38 continued without a warning. These are simulated camera views, not measured servo accuracy.
 
 ## Wi-Fi
 
@@ -251,6 +263,8 @@ The replay uses the tracked JPEGs, a confidence threshold of 0.20 and five warm-
 
 In a separate local check, applying the Plastic edge rule preserved every match and miss on the 329 photos. Two of ten stored backgrounds previously passed the final image check. After the change, none passed. Each photo was repeated for five votes and a final check with motor commands disabled. These ten examples helped develop the rule, so they cannot estimate the false trigger rate at a new venue.
 
+**How framing affects Auto.** Using one local tray reference and the same 329 photos, the server found at least one candidate in 242 photos at the 90% box area limit, 255 at 95% and 322 at 100%. The 80 extra candidates at 100% were labeled by the detector as Paper (38), Mask (26) or Plastic (16). This measures candidate availability before voting, not classification accuracy or successful drops. The rim check detected a usable pair of lines in 181 photos and flagged no drift across the set.
+
 ```powershell
 .\server\.venv\Scripts\python.exe scripts\benchmark_detector.py
 .\server\.venv\Scripts\python.exe scripts\evaluate_splits.py
@@ -274,7 +288,7 @@ On Linux or WSL with GCC, run `sh firmware/actuator/test/run_host_tests.sh`.
 
 | Check | Evidence |
 |---|---|
-| Python and browser tests | 133 passed. One voting test checks all 7,776 five-frame sequences from six input cases. Simulated devices cover missing items, shadows, dropped replies after acceptance, job timeouts and history totals. Browser tests cover frozen live updates, flash failures, brownout warnings, page reload during motion and both Studio languages. |
+| Python and browser tests | 154 passed. One voting test checks all 7,776 five-frame sequences from six input cases. Simulated devices cover rim drift, occlusion, missing items, shadows, dropped replies, job timeouts and history totals. Browser tests cover alignment warnings after reload, restarting Auto, frozen live updates, flash failures, brownout warnings, page reload during motion and both Studio languages. |
 | Host C tests | Four programs passed for motion, scale, panel and pairing logic. |
 | Firmware | Both targets built with ESP-IDF 5.4.4. |
 | Physical bench | Pending. Test both boot orders, wrong pairing key, changed credentials, router loss, an upright battery with a shadow, removal during inference and servo travel under load. Record board and server timestamps together. |

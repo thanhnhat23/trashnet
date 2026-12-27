@@ -46,6 +46,32 @@ def test_wifi_setup_page(role):
         browser.close()
 
 
+def test_alignment_on_live_and_reload(env):
+    from playwright.sync_api import expect
+    from test_alignment import tray
+    c = env.container
+    c.ref.set(tray())
+    c.cfg.update({"auto_interval_sec": .1})
+    env.devices.state.frame = lambda: tray(10)
+    with sync_playwright() as p:
+        browser = p.chromium.launch(channel=os.environ.get("TN_BROWSER_CHANNEL"))
+        page = browser.new_page()
+        page.goto(f"http://127.0.0.1:{env.port}/", wait_until="domcontentloaded")
+        auto = page.get_by_role("switch").first
+        auto.click()
+        warning = page.get_by_text("Auto đã tạm dừng")
+        expect(warning).to_be_visible(timeout=9000)
+        expect(auto).to_have_attribute("aria-checked", "false")
+        page.reload(wait_until="domcontentloaded")
+        expect(warning).to_be_visible()
+        env.devices.state.frame = lambda: tray()
+        auto.click()
+        expect(warning).to_have_count(0)
+        expect(auto).to_have_attribute("aria-checked", "true")
+        assert not env.devices.state.actions
+        browser.close()
+
+
 def test_live_faults(env):
     from playwright.sync_api import expect
     with sync_playwright() as p:
