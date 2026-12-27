@@ -1,4 +1,5 @@
 """YOLO detection (bounding boxes) used to find AND classify the waste on the tray."""
+import hashlib
 import json
 import logging
 import time
@@ -8,7 +9,7 @@ from typing import Callable, Optional, Sequence
 
 import numpy as np
 
-from config import MODELS_DIR
+from config import MODELS_DIR, ROOT
 from domain import labels
 
 log = logging.getLogger("detect")
@@ -117,6 +118,32 @@ def vote_detections(per_frame: Sequence[Optional[Det]], weights: Sequence[float]
     return probs, best
 
 
+def validation_metrics(weights: Path, report: Path) -> dict:
+    """Attach only evaluations of these exact weights. Missing reports never block inference."""
+    try:
+        data = json.loads(report.read_text("utf-8"))
+        if not isinstance(data, dict) or not data.get("model_sha256"):
+            return {}
+        digest = hashlib.sha256()
+        with weights.open("rb") as stream:
+            for block in iter(lambda: stream.read(1024 * 1024), b""):
+                digest.update(block)
+        if digest.hexdigest() != data["model_sha256"]:
+            return {}
+    except (OSError, ValueError):
+        return {}
+    result = {}
+    keys = ("map50", "map50_95", "precision", "recall")
+    for split in ("val_real", "val_mixed"):
+        row = data.get(split)
+        if not isinstance(row, dict) or not isinstance(row.get("metrics"), dict):
+            continue
+        scores, n = row["metrics"], row.get("unique_images")
+        if type(n) is int and n > 0 and all(type(scores.get(k)) in (float, int) and 0 <= scores[k] <= 1 for k in keys):
+            result[split] = {"val_images": n, **{k: scores[k] for k in keys}}
+    return result
+
+
 class Detector:
     def __init__(self, model_path: Path | None = None, metrics_path: Path | None = None,
                  predict_fn: Optional[DetectFn] = None):
@@ -127,6 +154,7 @@ class Detector:
         self.conf_low = DEFAULT_CONF_LOW
         self.tau = DEFAULT_TAU
         self.metrics: dict = {}
+        self.validation: dict = {}
         self.error = ""
         self._fn = predict_fn
         self._model = None
@@ -160,6 +188,7 @@ class Detector:
         try:
             from ultralytics import YOLO
             self._model = YOLO(str(self.model_path))
+            self.validation = validation_metrics(self.model_path, ROOT.parent / "docs" / "split-evaluation.json")
             names = {int(k): v for k, v in self._model.names.items()}
             self._order = {i: labels.LABEL_IDS.index(labels.to_canonical(n)) for i, n in names.items() if labels.to_canonical(n) in labels.LABEL_IDS}
             self._raw = {i: str(n) for i, n in names.items() if i in self._order}
@@ -221,6 +250,7 @@ class Detector:
     def info(self) -> dict:
         """What the web 'model' card shows: file, size, training metrics, thresholds, speed."""
         m = self.metrics
+        scores = self.validation.get("val_real") or self.validation.get("val_mixed") or {}
         active = [self._raw[i] for i in sorted(self._raw)] or labels.DETECT_CLASSES
         try:
             st = self.model_path.stat()
@@ -229,7 +259,8 @@ class Detector:
             size_mb, mtime = None, None
         return {"file": self.model_path.name, "size_mb": size_mb, "mtime": mtime, "loaded": self._model is not None,
                 "classes": [name for name in active if name in labels.DETECT_CLASSES or name.lower() in labels.LABEL_IDS], "source": m.get("source"),
-                "trained_at": m.get("trained_at"), "precision": m.get("precision"), "recall": m.get("recall"),
-                "val_images": m.get("val_images"), "imgsz": self.imgsz, "conf": self.conf,
-                "conf_low": self.conf_low, "tau": self.tau, "map50": m.get("map50"), "map50_95": m.get("map50_95"),
+                "validation": self.validation, "trained_at": m.get("trained_at"),
+                "precision": scores.get("precision"), "recall": scores.get("recall"),
+                "val_images": scores.get("val_images"), "imgsz": self.imgsz, "conf": self.conf,
+                "conf_low": self.conf_low, "tau": self.tau, "map50": scores.get("map50"), "map50_95": scores.get("map50_95"),
                 "epoch": m.get("epoch"), "ms_last": round(self.last_ms, 1), "ms_avg": round(self.avg_ms, 1), "calls": self.calls}

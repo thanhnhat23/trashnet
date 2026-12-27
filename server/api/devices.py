@@ -62,6 +62,12 @@ def _settings_meta(c) -> dict:
 @router.patch("/settings", dependencies=[Depends(require_key)])
 async def patch_settings(request: Request, body: SettingsPatch):
     c = tn(request)
+    if "price_per_kg" in body.values:
+        from config import DEFAULTS
+        rates = body.values["price_per_kg"]
+        if (not isinstance(rates, dict) or rates.keys() - DEFAULTS["price_per_kg"].keys()
+                or any(type(v) not in (int, float) or not 0 <= v <= 1_000_000 for v in rates.values())):
+            raise HTTPException(422, "invalid_price_per_kg")
     thresholds = body.values.get("det_tau_by_class", {})
     if not isinstance(thresholds, dict) or thresholds.keys() - c.cfg.get("det_tau_by_class").keys():
         raise HTTPException(422, "Danh sách lớp nhận diện không hợp lệ.")
@@ -69,6 +75,8 @@ async def patch_settings(request: Request, body: SettingsPatch):
         if value is not None and (type(value) not in (float, int) or not 0 <= value <= 1):
             raise HTTPException(422, "Ngưỡng phân loại phải từ 0% đến 100%.")
     c.cfg.update(body.values)
+    if "price_per_kg" in body.values:
+        c.bus.publish("prices", c.cfg.get("price_per_kg"))
     return c.cfg.snapshot(hide_secrets=True)
 
 

@@ -1,4 +1,6 @@
 """Detection mode: boxes trigger sorting; white paper on a white tray is still caught."""
+import hashlib
+import json
 from itertools import product
 
 import cv2
@@ -6,7 +8,25 @@ import numpy as np
 
 from fake_devices import BLUE, GREEN
 from services import vision
-from services.detector import Detector, best_detection, vote_detections, Det
+from services.detector import Detector, best_detection, vote_detections, Det, validation_metrics
+
+
+def test_validation_follows_weights(tmp_path):
+    weights, report = tmp_path / "model.pt", tmp_path / "report.json"
+    weights.write_bytes(b"first")
+    assert not validation_metrics(weights, report)
+    report.write_text("{")
+    assert not validation_metrics(weights, report)
+    scores = dict(map50=.9, map50_95=.7, precision=.8, recall=.6)
+    data = dict(model_sha256=hashlib.sha256(b"first").hexdigest(),
+                val_real=dict(unique_images=98, metrics=scores),
+                val_mixed=dict(unique_images=998, metrics=dict(scores, recall=.95)))
+    report.write_text(json.dumps(data))
+    validation = validation_metrics(weights, report)
+    assert validation["val_real"] == dict(scores, val_images=98)
+    assert validation["val_mixed"]["recall"] == .95
+    weights.write_bytes(b"replacement")
+    assert not validation_metrics(weights, report)
 
 
 def colour_detector(rgb, conf):

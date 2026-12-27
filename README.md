@@ -1,7 +1,7 @@
 <p align="center"><img src="docs/trashnet.svg" width="84" height="84" alt="TrashNet logo"></p>
 <h1 align="center">TrashNet</h1>
 <p align="center">A tabletop waste sorter for students and research teams building and testing automated waste separation at the point of disposal.</p>
-<p align="center"><a href="#try-studio">Quick start</a> · <a href="#how-the-ai-decides">AI</a> · <a href="#wi-fi">Wi-Fi</a> · <a href="#dataset-and-results">Measurements</a> · <a href="#verification">Tests</a> · <a href="README.vi.md">Tiếng Việt</a></p>
+<p align="center"><a href="#try-studio">Quick start</a> · <a href="#how-the-ai-decides">AI</a> · <a href="#wi-fi">Wi-Fi</a> · <a href="#communication-architecture-and-protocols">Protocols</a> · <a href="#dataset-and-results">Measurements</a> · <a href="#verification">Tests</a> · <a href="README.vi.md">Tiếng Việt</a></p>
 
 ## What problem does TrashNet solve?
 
@@ -11,7 +11,7 @@ For teams testing the prototype, a second question matters. When an item goes to
 
 | Distinct images | Waste classes | Physical bins | mAP50 on 98 camera images | Software tests |
 |---:|---:|---:|---:|---:|
-| 5,528 | 6 | 4 | 95.55% | 162/162 passed |
+| 5,528 | 6 | 4 | 95.55% | 168/168 passed |
 
 ## How the system works
 
@@ -28,7 +28,7 @@ In the standard setup, an **ESP32-CAM** sends images to a local **FastAPI** serv
 
 ## TrashNet Studio
 
-The bilingual web dashboard brings these controls and results together. The repository also includes a [Flutter client](mobile/lib) with server-connected and standalone code paths.
+Studio supports English and Vietnamese. The screenshots follow six saved photos through the bundled detector. A simulator supplied the camera stream, scale readings and actuator responses. The [Flutter client](mobile/lib) also supports server-connected and standalone use.
 
 ![Studio detects a battery and shows the last item's 24 g alongside the 144 g currently in bin 2](docs/studio-live.png)
 
@@ -38,15 +38,35 @@ The bilingual web dashboard brings these controls and results together. The repo
 |---|---|
 | Live | Sort an item or enable Auto. Expand **AI details** to inspect class scores and timing. Check both distance sensors, the scale and the current bin value below **Capture empty tray**. |
 | History | Review photos, predictions and destinations for completed jobs. Filter, open a larger image or export CSV. |
-| Statistics | Compare daily activity, class counts and cumulative weight and value. Each weighing retains the rate used when it was recorded. |
+| Statistics | Compare daily activity, class counts and cumulative weight. Total value applies the current price per kilogram to each category's accumulated weight. History and CSV retain the original amounts. |
 | Devices | Set the price per kilogram, tare and calibrate the scale, reconnect a board, adjust servo travel or set Home. Saving a new price updates the current bin value. |
 | Settings | Tune capture quality, detection thresholds and review sampling. Switch between English and Vietnamese from the header. |
 
 ![History grid with classified photos of a battery, circuit board, metal, mask, plastic and paper](docs/studio-history.png)
 
-*Studio processed six saved photos with the deployed detector. The camera stream, scale readings and actuator responses were simulated.*
+### What changes when the price changes?
 
-The scale sits under bin 2. Studio shows zero for negative readings and for live readings within 2 g of zero. A dash means the reading is unavailable. The display adjustment leaves the recorded weight of each item unchanged.
+The two weighings above add up to 144 g. At 2,000 VND/kg, History records 48 VND for the battery and 240 VND for the circuit board. Raising the rate to 5,000 VND/kg in **Devices** brings **Total value** to 720 VND in the open Statistics tab. The original entries still add up to 288 VND.
+
+![Statistics with six sorts, two weighings and the updated value of 720 VND](docs/studio-stats.png)
+
+The scale sits under bin 2. Emptying the bin resets its live value to zero while Statistics keeps the accumulated weight. Live displays zero for negative readings and readings within 2 g of zero. A dash means the reading is unavailable.
+
+<details>
+<summary>Devices · Quick tests, scale calibration and price per kilogram</summary>
+
+![Device controls and the 144 g bin at the new price of 5,000 VND per kilogram](docs/studio-devices.png)
+
+</details>
+
+<details>
+<summary>Settings · Class thresholds and validation results</summary>
+
+When loading YOLO, the server compares the weights' SHA-256 digest with the [evaluation report](docs/split-evaluation.json). Studio shows the camera and mixed results side by side only when the report matches. After replacing the weights, regenerate the report and restart the server.
+
+![Per-class thresholds and the active model's scores on 98 camera images and 998 mixed images](docs/studio-settings.png)
+
+</details>
 
 ## Try Studio
 
@@ -177,6 +197,67 @@ Both power orders are supported by the [firmware](firmware/tn_common/wifi_sync.c
 Use a separate servo supply with common ground and level-shift the ultrasonic echoes for 3.3 V inputs. Align bin 1, select **Set home** and calibrate rotation in both directions. Tare the empty bin 2 platform before calibrating with a known mass.
 </details>
 
+## Communication architecture and protocols
+
+The camera supplies images, the PC chooses a bin, and the actuator (AC) runs the motors. Studio talks to the PC. Live video and sorting updates travel over separate connections, so a frozen picture alone cannot tell you whether the tray has stopped.
+
+```mermaid
+sequenceDiagram
+    participant UI as Studio
+    participant PC as FastAPI + YOLO
+    participant C as ESP32-CAM
+    participant A as Actuator
+    UI->>PC: POST /api/v1/sort/capture
+    PC->>C: GET /capture
+    C-->>PC: JPEG frames
+    PC->>PC: Detect, vote and check the tray
+    PC->>A: POST /action with the target bin
+    A-->>PC: 202 Accepted with job_id and boot_id
+    loop Until completion, restart or timeout
+        PC->>A: GET /status
+        A-->>PC: Job, motion step and sensor readings
+        PC-->>UI: Progress via SSE
+    end
+    PC-->>UI: Final result or interruption
+```
+
+| Connection | Transport and default port | Data and timing |
+|---|---|---|
+| Phone → board | HTTP 80, `POST /wifi` | The setup page submits the 2.4 GHz network name and password when you save. |
+| AC ↔ CAM | ESP-NOW, no IP port | AC sends the SSID and password in an AES-256-GCM protected message. CAM confirms storage. The API key and server URL stay on each board. |
+| Boards ↔ PC | mDNS, UDP 5353 | Boards advertise `_trashnet._tcp`. The server advertises `_trashnet-server._tcp` when mDNS is enabled. |
+| Boards → LAN | UDP broadcast 5005 | Each board announces its role and HTTP address when it gets an IP and about every 10 s thereafter. |
+| Boards → PC | HTTP 8000, `POST /api/v1/devices/heartbeat` | On IP acquisition and about every 15 s when the server is reachable. Includes board ID, firmware, IP, RSSI, uptime and free heap. |
+| PC ↔ CAM | HTTP 80 and 81 | `GET /capture` returns a JPEG on demand. `GET /stream` on port 81 supplies MJPEG. Studio viewers share one upstream stream. |
+| PC ↔ AC | HTTP 80 | `POST /action` queues a sort. The monitor polls `GET /status` about every 250 ms during a job or 350 ms with a viewer while idle. Responses include position, lid, distance, weight and reset reason. |
+| Studio ↔ PC | HTTP 8000 | REST commands control capture and Auto. `/api/v1/camera/stream` carries MJPEG. `/api/v1/events` carries results and device changes via SSE, with a pulse after 5 s of silence. |
+
+### How the server confirms a sort
+
+This example follows one bin 3 command through `POST /action` and `GET /status`. The IDs are illustrative. On older firmware without `boot_id`, the server checks for a drop in uptime to detect a restart.
+
+**Request**
+
+```json
+{"bin":3,"label":"other","name":"Rác khác"}
+```
+
+**HTTP 202 response**
+
+```json
+{"job_id":"a1b2c3d4","boot_id":"deaf1234"}
+```
+
+**Selected fields from a later status response**
+
+```json
+{"job_id":"a1b2c3d4","boot_id":"deaf1234","job_done":true,"step":"idle","position":1}
+```
+
+HTTP 202 means the board accepted the command. The server records the sort only when `GET /status` confirms completion for that job on the same boot. A temporary network gap leaves the job pending. If the board restarts, the acknowledgement is lost or the wait expires (default 30 s), Auto pauses without replaying the command. Inspect the tray before resuming.
+
+[Device API and payloads](shared/device-api.md) · [Wi-Fi exchange](firmware/tn_common/wifi_sync.c) · [Job tracking](server/services/orchestrator.py)
+
 ## Why can a cycle appear to pause?
 
 The [actuator](firmware/actuator/main/actuator.c) queues motion. The server tracks the job ID returned by `POST /action` through `GET /status`. Studio receives server-sent events separately from video. Reloading the page during a job restores the pending result.
@@ -298,7 +379,7 @@ On Linux or WSL with GCC, run `sh firmware/actuator/test/run_host_tests.sh`.
 
 | Check | Evidence |
 |---|---|
-| Python and browser tests | 162 passed. One voting test checks all 7,776 five-frame sequences from six input cases. Simulated devices cover rim drift, occlusion, dropped replies, actuator restarts and job timeouts. Scale tests verify that removing items or changing rates leaves historical totals intact. Chrome checks both languages, sensor placement, long predictions, signal loss and recovery after reload. |
+| Python and browser tests | 168 passed. One test covers all 7,776 five-frame voting sequences from six input cases. Simulated devices cover rim drift, occlusion, dropped replies, actuator restarts and timeouts. Chrome checks both languages, all 12 quick controls, mobile layouts and price changes across tabs. Tests also check that invalid rates and mismatched model reports are rejected. |
 | Host C tests | Four programs passed for motion, scale, panel and pairing logic. |
 | Firmware | Both targets built with ESP-IDF 5.4.4. |
 | Physical bench | Pending. Test both boot orders, wrong pairing key, changed credentials, router loss, an upright battery with a shadow, removal during inference and servo travel under load. Record board and server timestamps together. |

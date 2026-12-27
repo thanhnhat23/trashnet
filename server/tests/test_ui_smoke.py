@@ -1,5 +1,6 @@
 """Browser smoke test: loads every view, runs one sort cycle against fake devices."""
 import os
+import re
 from pathlib import Path
 
 import pytest
@@ -255,6 +256,99 @@ def test_actuator_restart_on_live(env, monkeypatch):
         browser.close()
 
 
+@pytest.mark.parametrize("language", ["vi", "en"])
+def test_stats_layout(env, language):
+    from datetime import date, timedelta
+    today = date.today()
+    data = dict(total=60, uncertain=6, avg_confidence=.82, weighed=3, weight_g=109.8, price_vnd=220,
+                by_label=dict(paper=10, plastic=10, ewaste=20, other=20),
+                by_label_weight=dict(ewaste=109.8, paper=0),
+                by_item={label: dict(n=10, avg_conf=.82, uncertain=1)
+                         for label in ("Electronic", "Paper", "Metal", "Battery", "Plastic", "Mask")},
+                by_day=[dict(day=str(today - timedelta(days=2)), n=12), dict(day=str(today), n=5)])
+    with sync_playwright() as p:
+        browser = p.chromium.launch(channel=os.environ.get("TN_BROWSER_CHANNEL"))
+        page = browser.new_page(viewport={"width": 1280, "height": 720})
+        page.add_init_script(f"localStorage.setItem('tn_lang','{language}')")
+        page.route("**/api/v1/history/stats", lambda route: route.fulfill(json=data))
+        page.goto(f"http://127.0.0.1:{env.port}/#/stats", wait_until="domcontentloaded")
+        page.wait_for_selector(".class-table")
+        page.evaluate("document.fonts.ready")
+        assert page.locator(".tile").count() == 5
+        from playwright.sync_api import expect
+        value = page.locator(".tile-value").last
+        expect(page.locator(".tile-value").nth(3)).to_have_text("109,8 g" if language == "vi" else "109.8 g")
+        expect(value).to_have_text("220 đ" if language == "vi" else "220 VND")
+        env.client.patch("/settings", json={"values": {"price_per_kg": {"ewaste": 5000, "paper": 1000}}})
+        expect(value).to_have_text("549 đ" if language == "vi" else "549 VND")
+        env.client.patch("/settings", json={"values": {"price_per_kg": {"ewaste": 0, "paper": 0}}})
+        expect(value).to_have_text("0 đ" if language == "vi" else "0 VND")
+        assert page.locator(".class-table tbody tr").count() == 6
+        assert page.locator(".day-col").count() == 14
+        assert page.locator(".day-col b").all_text_contents() == ["12", "5"]
+        assert page.evaluate("document.documentElement.scrollHeight <= innerHeight")
+        for width in (1024, 821, 375, 320):
+            page.set_viewport_size({"width": width, "height": 768})
+            assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        browser.close()
+
+
+def test_settings_do_not_restore_an_old_price(env):
+    with sync_playwright() as p:
+        browser = p.chromium.launch(channel=os.environ.get("TN_BROWSER_CHANNEL"))
+        page = browser.new_page()
+        page.goto(f"http://127.0.0.1:{env.port}/#/settings", wait_until="domcontentloaded")
+        page.wait_for_selector(".thresholds input")
+        env.client.patch("/settings", json={"values": {"price_per_kg": {"ewaste": 5000}}}).raise_for_status()
+        page.locator(".thresholds input").first.fill("71")
+        with page.expect_response(lambda r: r.request.method == "PATCH" and r.url.endswith("/settings")):
+            page.locator(".savebar button").click()
+        assert env.container.cfg.get("det_tau") == .71
+        assert env.container.cfg.get("price_per_kg")["ewaste"] == 5000
+        browser.close()
+
+
+def test_quick_buttons_and_model_card(env):
+    from playwright.sync_api import expect
+    from services.detector import validation_metrics
+    env.devices.state.calib["scale_full_g"] = 3000
+    root = Path(__file__).resolve().parents[2]
+    env.container.detector.validation = validation_metrics(root / "server/models/trashnet-det.pt",
+                                                          root / "docs/split-evaluation.json")
+    sent = []
+    def control(route):
+        sent.append(route.request.post_data_json)
+        route.fulfill(json={"ok": True})
+    with sync_playwright() as p:
+        browser = p.chromium.launch(channel=os.environ.get("TN_BROWSER_CHANNEL"))
+        page = browser.new_page(viewport={"width": 1024, "height": 768})
+        page.add_init_script("localStorage.setItem('tn_lang','en')")
+        page.route("**/api/v1/actuator/control", control)
+        page.goto(f"http://127.0.0.1:{env.port}/#/devices", wait_until="domcontentloaded")
+        buttons = page.locator(".quick-tests button")
+        expect(buttons).to_have_count(12)
+        expect(page.locator(".scale-read")).to_be_visible()
+        expect(page.locator("#view")).not_to_contain_text("null")
+        env.devices.state.weight_g = 1500
+        expect(page.locator(".scale-read .bar i")).to_have_attribute("style", re.compile("width: 50%"))
+        assert len({b.bounding_box()["y"] for b in buttons.all()}) == 1
+        for button in buttons.all():
+            with page.expect_response("**/api/v1/actuator/control"):
+                button.click()
+        assert sent == ([dict(action="rotate", bin=i) for i in range(1, 5)] +
+                        [dict(action=a) for a in ("lid_open", "lid_close", "dump")] +
+                        [dict(action="jog", dir=d, ms=t) for d, t in [(-1, 30), (-1, 10), (1, 10), (1, 30)]] +
+                        [dict(action="home_set")])
+        page.click('#nav a[href="#/settings"]')
+        expect(page.get_by_text("Use model", exact=True).first).to_be_visible()
+        expect(page.get_by_text("Use global", exact=True).first).to_be_visible()
+        expect(page.locator(".validation")).to_contain_text("95.55%")
+        expect(page.locator(".validation")).to_contain_text("96.54%")
+        page.set_viewport_size({"width": 320, "height": 760})
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        browser.close()
+
+
 def test_ui_flow(env):
     errors = []
     with sync_playwright() as p:
@@ -309,6 +403,8 @@ def test_ui_flow(env):
                             ("live", "Capture & sort")):
             page.click(f'#nav a[href="#/{view}"]')
             page.locator("#view").get_by_text(label).first.wait_for(timeout=5000)
+            for text in page.locator('#view button, #view summary').all_text_contents():
+                assert text.isascii() or not any(c.isalpha() and not c.isascii() for c in text), (view, text)
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), view
         page.reload(wait_until="domcontentloaded")
         page.wait_for_selector("html[lang=en] .sensors")

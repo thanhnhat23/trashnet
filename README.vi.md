@@ -1,7 +1,7 @@
 <p align="center"><img src="docs/trashnet.svg" width="84" height="84" alt="Logo TrashNet"></p>
 <h1 align="center">TrashNet</h1>
 <p align="center">Mô hình thùng rác tự động để bàn dành cho sinh viên và nhóm nghiên cứu thử nghiệm phân loại rác tại nguồn.</p>
-<p align="center"><a href="README.md">English · Full setup and benchmarks</a></p>
+<p align="center"><a href="#kiến-trúc-và-giao-thức-truyền-dữ-liệu">Giao thức</a> · <a href="README.md">English · Full setup and benchmarks</a></p>
 
 ## TrashNet giải quyết vấn đề gì?
 
@@ -11,7 +11,7 @@ Với nhóm phát triển, khó khăn tiếp theo là tìm nguyên nhân khi rá
 
 | Ảnh khác nhau trong bộ dữ liệu | Lớp nhận diện | Ngăn chứa | mAP50 trên 98 ảnh camera | Kiểm thử phần mềm |
 |---:|---:|---:|---:|---:|
-| 5.528 | 6 | 4 | 95,55% | 162/162 đạt |
+| 5.528 | 6 | 4 | 95,55% | 168/168 đạt |
 
 ## Hệ thống hoạt động như thế nào?
 
@@ -28,7 +28,7 @@ Trong cấu hình tiêu chuẩn, **ESP32-CAM** gửi ảnh đến máy chủ **F
 
 ## TrashNet Studio
 
-Giao diện web song ngữ tập hợp các chức năng điều khiển và theo dõi. Dự án còn có [mã nguồn ứng dụng Flutter](mobile/lib) với hai chế độ kết nối máy chủ và chạy độc lập.
+Studio hỗ trợ tiếng Việt và tiếng Anh. Các ảnh dưới đây ghi lại sáu lượt phân loại bằng mô hình đi kèm dự án. Bộ mô phỏng cung cấp luồng ảnh lưu sẵn, số đo cân và phản hồi của động cơ. Dự án còn có [ứng dụng Flutter](mobile/lib) với hai chế độ kết nối máy chủ và chạy độc lập.
 
 ![Studio nhận ra viên pin, hiển thị điểm từng ngăn và trạng thái thiết bị](docs/studio-live.png)
 
@@ -36,11 +36,31 @@ Giao diện web song ngữ tập hợp các chức năng điều khiển và the
 
 Trên **Live**, hai cảm biến và cân nằm cùng hàng dưới nút **Chụp khay trống**. Web hiển thị 0 khi cân báo âm hoặc lệch không quá 2 g so với điểm 0. Dấu gạch ngang cho biết chưa có số đo. Mở **Chi tiết AI** để xem điểm từng lớp và thời gian xử lý.
 
-**Lịch sử** lưu ảnh, lớp gốc và ngăn đích để tra cứu hoặc tải CSV. **Thống kê** cộng khối lượng và giá trị của từng lượt đã cân theo đơn giá tại thời điểm đó. Đổi giá trong **Thiết bị** chỉ cập nhật giá trị hiện tại và các lượt sau. **Cài đặt** cho phép chỉnh ngưỡng và lưu mẫu cần xem lại.
+**Lịch sử** và CSV giữ số tiền tại thời điểm cân. **Thống kê** tính tổng giá trị bằng cách nhân khối lượng tích lũy của từng loại với đơn giá hiện tại rồi cộng lại. Khi lưu giá ở **Thiết bị**, cả tổng giá trị và giá trị trong thùng đều cập nhật. **Cài đặt** cho phép chỉnh ngưỡng và lưu mẫu cần xem lại.
 
 ![Sáu ảnh phân loại trong Lịch sử](docs/studio-history.png)
 
-*Mô hình nhận diện sáu vật trong ảnh lưu sẵn. Luồng camera, số đo cân và phản hồi của động cơ được mô phỏng.*
+### Đổi đơn giá thì số tiền thay đổi thế nào?
+
+Hai lượt cân trong ảnh trên có tổng khối lượng 144 g. Với giá 2.000 đ/kg, Lịch sử ghi 48 đ cho viên pin và 240 đ cho bo mạch. Khi tăng giá lên 5.000 đ/kg trong **Thiết bị**, tab **Thống kê** đang mở cập nhật tổng giá trị thành 720 đ. Hai bản ghi cũ vẫn có tổng tiền 288 đ.
+
+![Thống kê sáu lượt phân loại, hai lần cân và tổng giá trị 720 đ theo giá mới](docs/studio-stats.png)
+
+<details>
+<summary>Thiết bị · Thử nhanh, hiệu chuẩn cân và đặt đơn giá</summary>
+
+![Các nút điều khiển và thùng 144 g theo đơn giá mới 5.000 đ/kg](docs/studio-devices.png)
+
+</details>
+
+<details>
+<summary>Cài đặt · Ngưỡng từng lớp và kết quả đánh giá mô hình</summary>
+
+Khi nạp YOLO, máy chủ đối chiếu mã SHA-256 của tệp trọng số với [báo cáo đánh giá](docs/split-evaluation.json). Studio chỉ hiển thị kết quả hai tập ảnh khi mã khớp. Sau khi thay trọng số, hãy tạo lại báo cáo rồi khởi động lại máy chủ.
+
+![Ngưỡng theo lớp và kết quả đánh giá trên 98 ảnh camera và 998 ảnh hỗn hợp](docs/studio-settings.png)
+
+</details>
 
 ## Cách AI chọn ngăn và điều khiển cơ cấu
 
@@ -75,6 +95,67 @@ Trong môi trường tin cậy, dùng điện thoại kết nối `TrashNet-CAM-
 Sau khi lưu, CAM khởi động lại và ưu tiên mạng vừa nhập. Điểm phát cài đặt tắt khi CAM nhận IP. Từ lần bật tiếp theo, CAM lại đồng bộ với AC. Kiểm tra đèn Cam trên Studio sau khi điện thoại trở về mạng chính.
 
 Lần đầu, kết nối `TrashNet-ACTUATOR-XXXX`, mở http://192.168.4.1 và lưu Wi-Fi 2,4 GHz trên AC trong môi trường tin cậy. Khi AC đang rảnh, giữ BOOT 5 giây rồi thả để mở lại trang cài đặt. Xóa flash sẽ mất cấu hình đã lưu. Xem [hướng dẫn nạp, bảo quản khóa và sơ đồ nối dây](README.md#wi-fi).
+
+## Kiến trúc và giao thức truyền dữ liệu
+
+CAM cung cấp hình ảnh, máy tính chọn ngăn, còn AC điều khiển động cơ. Studio kết nối với máy tính qua hai luồng riêng để nhận video và trạng thái phân loại. Nếu hình bị đứng, bạn vẫn có thể kiểm tra tiến trình quay của mâm.
+
+```mermaid
+sequenceDiagram
+    participant UI as Studio
+    participant PC as FastAPI + YOLO
+    participant C as ESP32-CAM
+    participant A as Actuator
+    UI->>PC: POST /api/v1/sort/capture
+    PC->>C: GET /capture
+    C-->>PC: Ảnh JPEG
+    PC->>PC: Nhận diện, bỏ phiếu và kiểm tra khay
+    PC->>A: POST /action kèm ngăn đích
+    A-->>PC: HTTP 202 kèm job_id và boot_id
+    loop Đến khi hoàn tất, AC khởi động lại hoặc hết hạn
+        PC->>A: GET /status
+        A-->>PC: Mã lệnh, bước chuyển động và số đo
+        PC-->>UI: Cập nhật tiến trình qua SSE
+    end
+    PC-->>UI: Kết quả hoặc cảnh báo gián đoạn
+```
+
+| Kết nối | Giao thức và cổng mặc định | Dữ liệu và thời điểm gửi |
+|---|---|---|
+| Điện thoại → từng mạch | HTTP 80, `POST /wifi` | Khi bấm lưu, trang cài đặt gửi tên và mật khẩu mạng 2,4 GHz. |
+| AC ↔ CAM | ESP-NOW, không dùng cổng IP | AC gửi tên mạng và mật khẩu trong gói tin được mã hóa và xác thực bằng AES-256-GCM. CAM xác nhận đã lưu. Mỗi mạch giữ riêng khóa API và địa chỉ server. |
+| Hai mạch ↔ máy tính | mDNS, UDP 5353 | Hai mạch công bố dịch vụ `_trashnet._tcp`. Server công bố `_trashnet-server._tcp` khi bật mDNS. |
+| Hai mạch → mạng nội bộ | UDP broadcast 5005 | Mỗi mạch gửi vai trò và địa chỉ HTTP khi nhận IP, sau đó khoảng 10 giây một lần. |
+| Hai mạch → máy tính | HTTP 8000, `POST /api/v1/devices/heartbeat` | Khi nhận IP và khoảng 15 giây một lần nếu tìm thấy server. Gói tin gồm mã mạch, phiên bản firmware, IP, cường độ Wi-Fi, thời gian chạy và bộ nhớ trống. |
+| Máy tính ↔ CAM | HTTP 80 và 81 | `GET /capture` trả ảnh JPEG theo yêu cầu. `GET /stream` trên cổng 81 truyền video MJPEG. Nhiều người xem trên Studio dùng chung một luồng từ CAM. |
+| Máy tính ↔ AC | HTTP 80 | `POST /action` đưa lệnh vào hàng đợi. Server gọi `GET /status` khoảng 250 ms một lần khi chạy lệnh hoặc 350 ms khi có người xem và máy đang rảnh. AC trả vị trí mâm, trạng thái nắp, khoảng cách, cân nặng và nguyên nhân reset. |
+| Studio ↔ máy tính | HTTP 8000 | Studio gửi lệnh chụp và bật tắt Auto qua REST. `/api/v1/camera/stream` truyền MJPEG. `/api/v1/events` truyền kết quả và trạng thái qua SSE, kèm tín hiệu duy trì kết nối sau 5 giây không có sự kiện. |
+
+### Khi nào một lượt được ghi vào lịch sử?
+
+Ví dụ sau dùng mã giả định để theo dõi một lệnh đến ngăn 3 từ `POST /action` đến `GET /status`. Với firmware cũ chưa có `boot_id`, server nhận biết AC khởi động lại khi thời gian chạy giảm.
+
+**Lệnh gửi tới AC**
+
+```json
+{"bin":3,"label":"other","name":"Rác khác"}
+```
+
+**Phản hồi HTTP 202**
+
+```json
+{"job_id":"a1b2c3d4","boot_id":"deaf1234"}
+```
+
+**Một số trường trong phản hồi trạng thái sau đó**
+
+```json
+{"job_id":"a1b2c3d4","boot_id":"deaf1234","job_done":true,"step":"idle","position":1}
+```
+
+HTTP 202 cho biết AC đã nhận lệnh. Server chỉ ghi lịch sử khi `GET /status` xác nhận đúng lệnh đã hoàn tất trong cùng lần khởi động. Nếu mạng chập chờn, server tiếp tục chờ. Nếu AC khởi động lại, mất phản hồi nhận lệnh hoặc hết thời gian chờ (mặc định 30 giây), server tắt Auto và không gửi lại lệnh. Hãy kiểm tra mâm trước khi chạy tiếp.
+
+[Giao thức thiết bị](shared/device-api.md) · [Đồng bộ Wi-Fi](firmware/tn_common/wifi_sync.c) · [Theo dõi lệnh](server/services/orchestrator.py)
 
 ## Dữ liệu và kết quả
 
@@ -156,7 +237,7 @@ Thời gian chỉ tính một lần gọi bộ phát hiện sau 5 lượt làm n
 
 Nếu AC khởi động lại giữa lượt, server dừng chờ, tắt Auto và không gửi lại lệnh. Xem **Thiết bị → Lần khởi động gần nhất** để biết nguyên nhân do AC báo. Nếu mâm dừng ở ngăn khác hoặc mất vị trí, dùng nút nhích mâm để căn đúng ngăn 1 rồi mới bấm **Đặt làm Home**. Trong lúc chờ căn mâm, AC khóa lệnh phân loại và quay đến ngăn.
 
-Cả 162 bài kiểm thử Python và trình duyệt đều đạt. Một bài kiểm tra đủ 7.776 cách sắp xếp 5 khung hình từ 6 tình huống đầu vào. Các bài kiểm tra cân xác nhận rằng lấy vật ra hoặc đổi đơn giá không làm thay đổi tổng đã lưu. Chrome kiểm tra cả hai ngôn ngữ, vị trí cảm biến, kết quả dài, mất tín hiệu và cảnh báo khi AC khởi động lại.
+Cả 168 bài kiểm thử Python và trình duyệt đều đạt. Một bài kiểm tra đủ 7.776 chuỗi gồm 5 khung hình từ 6 tình huống đầu vào. Chrome kiểm tra cả hai ngôn ngữ, 12 nút thử nhanh, bố cục di động và cập nhật đơn giá giữa các tab. Các bài kiểm thử còn kiểm tra việc từ chối đơn giá sai, bỏ qua báo cáo không khớp với model và cảnh báo khi AC khởi động lại.
 
 Bốn chương trình kiểm thử C đều đạt và cả hai firmware đã biên dịch với ESP-IDF 5.4.4. Chưa thử trên mạch thật. Khi ngăn 2 dừng giữa chừng, kiểm tra trạng thái chờ cân trước khi kết luận mất mạng. Cần đối chiếu nhật ký server, RSSI, thời gian chạy và nguyên nhân reset của AC trong cùng lượt để xác định lỗi.
 

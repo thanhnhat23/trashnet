@@ -55,7 +55,7 @@ export function mount(root) {
     const s = store.get();
     devices.replaceChildren(DeviceRow(s.devices.cam, 'ESP32-CAM'), DeviceRow(s.devices.actuator, 'Actuator'));
     const a = s.connected ? s.actuator : null;
-    if (!a?.online) { status.replaceChildren(h('span', { class: 'muted' }, 'Actuator offline')); }
+    if (!a?.online) { status.replaceChildren(h('span', { class: 'muted' }, tr('Actuator chưa kết nối', 'Actuator offline'))); }
     else {
       const busy = a.state && a.state !== 'idle';
       const mk = (t, cls = '') => h('span', { class: `pill ${cls}` }, t);
@@ -119,10 +119,11 @@ export function mount(root) {
   async function loadCalib() {
     try { calib = await api.get('/actuator/calib'); } catch { calib = null; }
     renderCalib();
+    renderScale();
   }
 
   /* ---- load cell card: live weight, tare, calibration with a known mass, price per kg ---- */
-  const scaleBox = h('div', { class: 'panel' });
+  const scaleBox = h('div', { class: 'panel scale-panel' });
   let price = 2000, calGrams = 500, scaleKey = '';
   api.get('/settings').then((s) => { price = (s.price_per_kg || {}).ewaste ?? 2000; renderScale(true); }).catch(() => {});
 
@@ -133,25 +134,25 @@ export function mount(root) {
   function renderScale(force = false) {
     const a = store.get().connected ? store.get().actuator : null;
     const w = a?.scale_ok ? a.weight_g : null;
-    const key = JSON.stringify([!!a?.online, a?.scale_ok, a?.scale_stable, a?.scale_cal, w, a?.bin_value_vnd, price]);
+    const fullG = calib?.scale_full_g > 0 ? calib.scale_full_g : 4000;
+    const key = JSON.stringify([!!a?.online, a?.scale_ok, a?.scale_stable, a?.scale_cal, w, a?.bin_value_vnd, price, fullG]);
     if (!force && key === scaleKey) return;
     scaleKey = key;
-    if (!a?.online) { scaleBox.replaceChildren(h('h3', {}, tr('Cân (thùng 2)', 'Scale (bin 2)')), h('div', { class: 'muted' }, 'Actuator offline')); return; }
+    if (!a?.online) { scaleBox.replaceChildren(h('h3', {}, tr('Cân (thùng 2)', 'Scale (bin 2)')), h('div', { class: 'muted' }, tr('Actuator chưa kết nối', 'Actuator offline'))); return; }
     if (a.scale_ok === undefined) { scaleBox.replaceChildren(h('h3', {}, tr('Cân (thùng 2)', 'Scale (bin 2)')), h('div', { class: 'muted' }, tr('Firmware chưa hỗ trợ cân: nạp lại actuator.', 'Update the actuator firmware to enable weighing.'))); return; }
-    const pct = w == null ? 0 : Math.max(0, Math.min(100, (w / 5000) * 100));
-    const fullG = calib?.scale_full_g ?? 4000;
+    const pct = w == null ? 0 : Math.max(0, Math.min(100, (w / fullG) * 100));
     const priceInput = Stepper({ value: price, step: 500, min: 0, max: 1000000, onChange: (v) => { price = v; } });
     const calInput = Stepper({ value: calGrams, step: 50, min: 10, max: 5000, onChange: (v) => { calGrams = v; } });
     scaleBox.replaceChildren(
       h('h3', {}, tr('Cân (thùng 2) ', 'Scale (bin 2) '), Tip(tr('Load cell 5 kg + HX711 đặt dưới thùng 2. Rác Pin & Điện tử được cân và quy ra tiền.', 'A 5 kg load cell and HX711 under bin 2 measure e-waste and estimate its value.'))),
       a.scale_ok ? h('div', { class: 'scale-read' },
-        h('b', { class: 'mono' }, fmtGrams(w)), h('span', { class: 'muted' }, a.scale_stable ? tr(' · ổn định', ' · stable') : tr(' · đang dao động', ' · settling')),
+        h('div', {}, h('b', { class: 'mono' }, fmtGrams(w)), h('span', { class: 'muted' }, a.scale_stable ? tr(' · ổn định', ' · stable') : tr(' · đang dao động', ' · settling'))),
         h('div', { class: 'bin-value' }, tr('Giá trị hiện tại trong thùng · ', 'Current bin value · '),
           h('b', {}, Number.isFinite(a.bin_value_vnd) ? fmtVnd(a.bin_value_vnd) : '—')),
         h('div', { class: 'bar' }, h('i', { style: { width: `${pct}%`, background: 'var(--accent, #2f7d5b)' } })),
         h('div', { class: 'muted small' }, (english ? `Full ≈ ${fmtGrams(fullG)} ≈ ${fmtVnd((fullG / 1000) * price)}` : `Đầy ≈ ${fmtGrams(fullG)} ≈ ${fmtVnd((fullG / 1000) * price)}`)))
         : h('div', { class: 'alert' }, tr('Không đọc được HX711: kiểm tra dây DT (G32), SCK (G33), VCC 3V3, GND.', 'HX711 unavailable. Check DT (G32), SCK (G33), 3V3 and GND.')),
-      a.scale_ok && !a.scale_cal ? h('div', { class: 'alert' }, tr('Chưa hiệu chuẩn: số gam chỉ là ước lượng. Trừ bì khi cân trống, rồi đặt vật mẫu đã biết khối lượng và bấm Hiệu chuẩn.', 'Uncalibrated readings are estimates. Tare the empty scale, place a known mass on it and select Calibrate.')) : null,
+      a.scale_ok && !a.scale_cal ? h('div', { class: 'alert' }, tr('Chưa hiệu chuẩn: số gam chỉ là ước lượng. Trừ bì khi cân trống, rồi đặt vật mẫu đã biết khối lượng và bấm Hiệu chuẩn.', 'Uncalibrated readings are estimates. Tare the empty scale, place a known mass on it and select Calibrate.')) : '',
       h('div', { class: 'btn-line' }, h('button', { onClick: scaleCall('/actuator/scale/tare', {}, tr('Đã trừ bì', 'Tared')) }, tr('Trừ bì (cân trống)', 'Tare empty scale'))),
       h('label', { class: 'field' }, tr('Khối lượng mẫu (g)', 'Reference mass (g)'), calInput,
         Tip(tr('Đặt vật mẫu đã biết khối lượng (ví dụ chai nước 500 g) lên khay thùng 2 rồi bấm Hiệu chuẩn.', 'Place a known mass such as a 500 g bottle on the bin 2 platform, then select Calibrate.'))),
@@ -191,6 +192,8 @@ export function mount(root) {
   const bins = [1, 2, 3, 4].map((n) => h('button', { onClick: act({ action: 'rotate', bin: n }) }, (english ? `Bin ${n}` : `Ngăn ${n}`)));
   const jog = [[-1, 30], [-1, 10], [1, 10], [1, 30]].map(([dir, ms]) =>
     h('button', { onClick: act({ action: 'jog', dir, ms }) }, `${dir > 0 ? '+' : '−'}${ms}`));
+  const group = (title, ...buttons) => h('section', { 'aria-label': title },
+    h('h3', {}, title), h('div', { class: 'btn-line' }, ...buttons));
 
   root.replaceChildren(
     h('h2', {}, tr('Thiết bị', 'Devices')),
@@ -198,14 +201,14 @@ export function mount(root) {
       h('details', { class: 'acc flat' }, h('summary', {}, tr('Nhập địa chỉ tay', 'Enter address manually')), h('div', { class: 'acc-body' }, manualRow('cam', 'CAM'), manualRow('actuator', 'Actuator')))),
     alerts,
     h('h2', {}, tr('Thử nhanh', 'Quick tests')),
-    h('div', { class: 'panel' }, h('h3', {}, tr('Quay mâm tới', 'Rotate to')), h('div', { class: 'btn-line' }, bins)),
-    h('div', { class: 'panel' }, h('h3', {}, tr('Nắp và hất', 'Lid and tray')),
-      h('div', { class: 'btn-line' },
+    h('div', { class: 'panel quick-tests' },
+      group(tr('Quay mâm tới', 'Rotate to'), ...bins),
+      group(tr('Nắp và hất', 'Lid and tray'),
         h('button', { onClick: act({ action: 'lid_open' }) }, tr('Mở nắp', 'Open lid')),
         h('button', { onClick: act({ action: 'lid_close' }) }, tr('Đóng nắp', 'Close lid')),
-        h('button', { onClick: act({ action: 'dump' }) }, tr('Hất rác', 'Tip tray')))),
-    h('div', { class: 'panel' }, h('h3', {}, tr('Căn chỉnh mâm (ms)', 'Align tray (ms)')),
-      h('div', { class: 'btn-line' }, jog, h('button', { onClick: act({ action: 'home_set' }, tr('Đã đặt Home', 'Home set')) }, tr('Đặt làm Home', 'Set home')))),
+        h('button', { onClick: act({ action: 'dump' }) }, tr('Hất rác', 'Tip tray'))),
+      group(tr('Căn chỉnh mâm (ms)', 'Align tray (ms)'), ...jog,
+        h('button', { class: 'set-home', onClick: act({ action: 'home_set' }, tr('Đã đặt Home', 'Home set')) }, tr('Đặt làm Home', 'Set home')))),
     scaleBox,
     h('h2', {}, tr('Hiệu chuẩn', 'Calibrate')), calibBox, backupBox);
 

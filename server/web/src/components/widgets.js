@@ -121,7 +121,7 @@ export function Segmented(options, value, onPick) {
 
 /** Switch row: label on the left, toggle on the right. */
 export function Switch(label, checked, onToggle) {
-  const sw = h('button', { class: `switch ${checked ? 'on' : ''}`, role: 'switch', 'aria-checked': String(!!checked),
+  const sw = h('button', { class: `switch ${checked ? 'on' : ''}`, role: 'switch', 'aria-label': label, 'aria-checked': String(!!checked),
     onClick: onToggle }, h('i', {}));
   return h('div', { class: 'switch-row' }, h('span', {}, label), sw);
 }
@@ -136,9 +136,9 @@ export function Stepper({ value, step = 1, min = -1e9, max = 1e9, onChange }) {
   };
   input.addEventListener('change', () => set(input.value));
   return h('span', { class: 'stepper' },
-    h('button', { onClick: () => set(Number(input.value) - step) }, '−'),
+    h('button', { 'aria-label': tr('Giảm', 'Decrease'), onClick: () => set(Number(input.value) - step) }, '−'),
     input,
-    h('button', { onClick: () => set(Number(input.value) + step) }, '+'));
+    h('button', { 'aria-label': tr('Tăng', 'Increase'), onClick: () => set(Number(input.value) + step) }, '+'));
 }
 
 export function DeviceRow(d, name) {
@@ -193,33 +193,21 @@ export function Donut(items, centreLabel = tr('tổng', 'total')) {
     svg('text', { x: 70, y: 90, 'text-anchor': 'middle', 'font-size': 11, fill: 'var(--muted)' }, centreLabel));
   const legend = h('div', { class: 'legend' }, items.map((i) => h('div', { class: 'legend-row' },
     h('i', { class: 'swatch', style: { background: i.color } }), h('span', { class: 'grow' }, i.label),
-    h('b', { class: 'mono' }, i.value))));
+    h('b', { class: 'mono' }, i.value.toLocaleString(locale)),
+    h('span', { class: 'mono muted share' }, total ? `${Math.round(100 * i.value / total)}%` : '—'))));
   return h('div', { class: 'donut' }, root, legend);
 }
 
-/** Column chart over time: thin rounded columns, faint grid, only the maximum labelled; hover/tap gives the exact value. */
-export function Columns(items, { height = 140 } = {}) {
-  const W = 560, padL = 28, padB = 20, padT = 14, n = items.length;
+/** Preserve days without activity and expose the exact values without hovering. */
+export function Columns(items) {
   const max = Math.max(1, ...items.map((i) => i.value));
-  const top = Math.ceil(max / 4) * 4 || 4;
-  const bw = Math.min(28, ((W - padL) / Math.max(n, 1)) * 0.6), step = (W - padL) / Math.max(n, 1);
-  const el = svg('svg', { viewBox: `0 0 ${W} ${height + padB + padT}`, width: '100%', role: 'img', 'aria-label': tr('Số lần phân loại theo ngày', 'Daily sorts') });
-  for (let g = 0; g <= 4; g++) {
-    const y = padT + height - (g / 4) * height;
-    el.append(svg('line', { x1: padL, x2: W, y1: y, y2: y, stroke: 'var(--line)', 'stroke-width': 1 }),
-      svg('text', { x: padL - 6, y: y + 4, 'text-anchor': 'end', 'font-size': 10, fill: 'var(--muted)' }, Math.round((g / 4) * top)));
-  }
-  const peak = items.findIndex((i) => i.value === max && max > 0);
-  items.forEach((it, k) => {
-    const x = padL + k * step + (step - bw) / 2, bh = (it.value / top) * height, y = padT + height - bh;
-    const g = svg('g', {}, svg('title', {}, `${it.label}: ${it.value}`),
-      svg('rect', { x, y: it.value ? y : padT + height - 1, width: bw, height: it.value ? bh : 1, rx: 4, fill: 'var(--text)', opacity: 0.85 }),
-      svg('rect', { x: padL + k * step, y: padT, width: step, height, fill: 'transparent' }));
-    el.append(g);
-    if (k === peak) el.append(svg('text', { x: x + bw / 2, y: y - 4, 'text-anchor': 'middle', 'font-size': 11, 'font-weight': 600, fill: 'currentColor' }, it.value));
-    if (n <= 7 || k % 2 === 0) el.append(svg('text', { x: x + bw / 2, y: height + padT + 14, 'text-anchor': 'middle', 'font-size': 10, fill: 'var(--muted)' }, it.label));
-  });
-  return el;
+  return h('div', { class: 'day-chart', role: 'list', 'aria-label': tr('Số lượt theo ngày', 'Daily sorts') },
+    items.map(({ label, value }) => h('div', {
+      class: 'day-col', role: 'listitem', title: `${label}: ${value}`, 'aria-label': `${label}: ${value}`,
+    }, h('div', { class: 'day-track' },
+      h('div', { class: 'day-fill', style: { height: `${100 * value / max}%` } },
+        value ? h('b', {}, value) : null)),
+    h('span', { class: 'muted' }, label))));
 }
 
 /** Round bin button: number inside, bin name below. */

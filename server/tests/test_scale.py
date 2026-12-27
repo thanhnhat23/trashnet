@@ -4,6 +4,17 @@ import sqlite3
 from fake_devices import BLUE, GREEN
 
 
+def test_invalid_rates_leave_saved_prices_intact(env):
+    initial = env.container.cfg.get("price_per_kg")
+    for bad in [None, [], {"ewaste": -1}, {"ewaste": True}, {"ewaste": "5000"}, {"unknown": 10}, {"ewaste": 1_000_001}]:
+        response = env.client.patch("/settings", json={"values": {"price_per_kg": bad}})
+        assert response.status_code == 422
+        assert env.container.cfg.get("price_per_kg") == initial
+    for valid in (0, 1_000_000):
+        env.client.patch("/settings", json={"values": {"price_per_kg": {"ewaste": valid}}}).raise_for_status()
+        assert env.container.cfg.get("price_per_kg")["ewaste"] == valid
+
+
 def test_live_zero_band_preserves_item_and_missing_sensor(env):
     st = env.devices.state
     st.item_job, st.item_g = "job1", 1.5

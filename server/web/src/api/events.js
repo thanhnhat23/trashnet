@@ -33,6 +33,7 @@ function subscribe(touch) {
     const d = parse(e);
     store.set({
       connected: true,
+      prices: d.prices,
       devices: Object.fromEntries(d.devices.map((x) => [x.role, x])),
       sort: { state: d.state, auto: d.auto, tray_misaligned: d.tray_misaligned,
         step: d.state === 'wait' && d.result?.job_id && d.result.job_id === d.actuator?.job_id
@@ -47,6 +48,7 @@ function subscribe(touch) {
     store.set({ devices: { ...store.get().devices, [d.role]: d } });
   });
   es.addEventListener('sort', (e) => store.set({ sort: parse(e) }));
+  es.addEventListener('prices', (e) => store.set({ prices: parse(e) }));
   es.addEventListener('restore', () => toast(tr('Mạch trống: đã nạp lại cấu hình đã sao lưu', 'Restored the saved configuration to the blank board')));
   es.addEventListener('model', (e) => store.set({ model: parse(e) }));
   es.addEventListener('result', (e) => store.set({ result: parse(e) }));

@@ -2,6 +2,7 @@ import { english, locale, tr } from '../i18n.js';
 import { api, apiKey, setApiKey } from '../api/client.js';
 import { h, toast } from '../components/dom.js';
 import { Stepper, Switch, Tip } from '../components/widgets.js';
+import { store } from '../state/store.js';
 
 /* Every setting: readable name, what it does, and what to type. kind: pct = 0..1 shown as %, num, sel, bool. */
 const SECTIONS = [
@@ -68,7 +69,8 @@ export function mount(root) {
   const bar = h('div', { class: 'savebar' }, h('span', { class: 'small0' }, tr('Có thay đổi chưa lưu', 'Unsaved changes')), saveBtn);
   const body = h('div', { class: 'settings' });
 
-  const values = () => { const { api_key, device_keys, _meta, ...v } = cfg; return v; };
+  // Devices owns prices. A settings tab opened earlier must never write them back.
+  const values = () => { const { api_key, device_keys, price_per_kg, _meta, ...v } = cfg; return v; };
   const dirty = () => { const d = JSON.stringify(values()) !== saved; saveBtn.disabled = !d; bar.classList.toggle('show', d); };
 
   saveBtn.addEventListener('click', async () => {
@@ -83,7 +85,7 @@ export function mount(root) {
     const v = getK(cfg, it.key);
     const set = (x) => { setK(cfg, it.key, x); dirty(); };
     if (it.kind === 'bool') {
-      return h('button', { class: `switch ${v ? 'on' : ''}`, role: 'switch', 'aria-checked': String(!!v),
+      return h('button', { class: `switch ${v ? 'on' : ''}`, role: 'switch', 'aria-label': it.name, 'aria-checked': String(!!v),
         onClick: () => { set(!getK(cfg, it.key)); render(); } }, h('i', {}));
     }
     if (it.kind === 'sel') {
@@ -98,7 +100,7 @@ export function mount(root) {
       const out = h('span', { class: 'mono val' }, fmt(eff));
       const range = h('input', { type: 'range', min: 0, max, step, value: eff });
       const auto = it.model ? h('button', { class: `chipbtn ${v == null ? 'on' : ''}`, title: tr('Dùng giá trị model đã hiệu chỉnh', 'Use the calibrated model value'),
-        onClick: () => { set(null); render(); } }, 'Theo model') : null;
+        onClick: () => { set(null); render(); } }, tr('Theo model', 'Use model')) : null;
       range.addEventListener('input', () => { out.textContent = fmt(range.value); set(Number(range.value)); auto?.classList.remove('on'); });
       return h('span', { class: 'ctl' }, range, out, auto);
     }
@@ -123,7 +125,7 @@ export function mount(root) {
       const range = h('input', { type: 'range', min: 0, max: 100, step: 1, id: key });
       const output = h('output', { class: 'mono val', for: key });
       const follow = h('button', { class: 'chipbtn', 'aria-label': name ? label + tr(' theo ngưỡng chung', ' uses global threshold') : tr('Ngưỡng chung theo model', 'Model threshold'),
-        onClick: () => { setK(cfg, key, null); sync(); } }, name ? 'Theo chung' : 'Theo model');
+        onClick: () => { setK(cfg, key, null); sync(); } }, name ? tr('Theo chung', 'Use global') : tr('Theo model', 'Use model'));
       refresh.push(() => {
         const value = getK(cfg, key);
         const pct = Math.round(100 * (value ?? cfg.det_tau ?? meta.model?.det_tau ?? 0.35));
@@ -135,7 +137,7 @@ export function mount(root) {
       });
       range.addEventListener('input', () => { setK(cfg, key, Number(range.value) / 100); sync(); });
       return h('div', { class: 'set-row' },
-        h('label', { class: 'set-name', for: key }, label, name ? h('span', { class: 'muted' }, name) : null),
+        h('label', { class: 'set-name', for: key }, label, name && name !== label ? h('span', { class: 'muted' }, name) : null),
         h('span', { class: 'ctl' }, range, output, follow));
     };
     const reset = h('button', { class: 'chipbtn', onClick: () => {
@@ -152,10 +154,27 @@ export function mount(root) {
     return card;
   }
 
-  /** What model is running: for the person tuning the training. */
+  const modelSlot = h('div', {});
+  function validation(m) {
+    const splits = [['val_real', tr('Camera', 'Camera')], ['val_mixed', tr('Hỗn hợp', 'Mixed')]]
+      .filter(([id]) => m.validation?.[id]);
+    if (!splits.length) return h('p', { class: 'muted small' },
+      tr('Chưa có báo cáo đánh giá khớp với model này.', 'No matching validation report for this model.'));
+    const rows = [['val_images', tr('Ảnh đánh giá', 'Validation images')], ['map50', 'mAP50'],
+      ['map50_95', 'mAP50–95'], ['precision', 'Precision'], ['recall', 'Recall']];
+    return h('table', { class: 'tbl validation' },
+      h('thead', {}, h('tr', {}, h('th', { scope: 'col' }, tr('Chỉ số', 'Metric')),
+        splits.map(([, title]) => h('th', { scope: 'col' }, title)))),
+      h('tbody', {}, rows.map(([key, label]) => h('tr', {}, h('th', { scope: 'row' }, label),
+        splits.map(([id]) => {
+          const v = m.validation[id][key];
+          return h('td', { class: 'mono' }, key === 'val_images' ? v : `${(100 * v).toFixed(2)}%`);
+        })))));
+  }
+
   function modelCard() {
     const m = meta.detector;
-    if (!m || !m.file) return null;
+    if (!m?.file) return '';
     const pc = (v) => (v == null ? '--' : `${(v * 100).toFixed(1)}%`);
     const when = m.mtime ? new Date(m.mtime * 1000).toLocaleDateString(locale) : '--';
     const line = (k, v) => h('div', { class: 'set-row' }, h('div', { class: 'set-name' }, k), h('span', { class: 'mono' }, v));
@@ -163,9 +182,7 @@ export function mount(root) {
       h('header', {}, h('h3', {}, tr('Model AI đang chạy', 'Active AI model')), h('p', {}, m.source || '')),
       line('File', `${m.file}${m.size_mb ? ` · ${m.size_mb} MB` : ''} · ${when}`),
       line((english ? `Classes (${m.classes?.length ?? 0})` : `Lớp (${m.classes?.length ?? 0})`), (m.classes || []).join(', ') || '--'),
-      line('mAP50 / mAP50-95', `${pc(m.map50)} / ${pc(m.map50_95)}`),
-      line('Precision / Recall', `${pc(m.precision)} / ${pc(m.recall)}`),
-      line(tr('Ảnh val', 'Validation images'), m.val_images ?? '--'),
+      validation(m),
       line(tr('Ngưỡng mặc định', 'Default thresholds'), (english ? `detect ${pc(m.conf)} · confident ${pc(m.tau)} · locate ${pc(m.conf_low)}` : `nhìn thấy ${pc(m.conf)} · chắc chắn ${pc(m.tau)} · tìm vật ${pc(m.conf_low)}`)),
       line(tr('Tốc độ suy luận', 'Inference time'), m.calls ? (english ? `${m.ms_avg} ms/frame (last ${m.ms_last} ms, ${m.calls} calls)` : `${m.ms_avg} ms/ảnh (gần nhất ${m.ms_last} ms, ${m.calls} lần)`) : tr('chưa chạy lần nào', 'no calls yet')),
       meta.pool ? line(tr('Ảnh đã lưu để huấn luyện', 'Saved training images'), (english ? `${meta.pool.uncertain} uncertain · ${meta.pool.empty} empty` : `${meta.pool.uncertain} không chắc · ${meta.pool.empty} khay trống`)) : null);
@@ -192,7 +209,8 @@ export function mount(root) {
         adv.length ? h('details', { class: 'set-adv' }, h('summary', {}, tr('Nâng cao', 'Advanced')), adv.map(row)) : null);
     });
     cards.forEach((c, i) => { const d = c.querySelector('details'); if (d && open[i]) d.open = true; });
-    body.replaceChildren(h('h2', {}, tr('Cài đặt', 'Settings')), thresholdCard(), modelCard(), ...cards,
+    modelSlot.replaceChildren(modelCard());
+    body.replaceChildren(h('h2', {}, tr('Cài đặt', 'Settings')), thresholdCard(), modelSlot, ...cards,
       h('section', { class: 'set-card' }, h('header', {}, h('h3', {}, tr('Giao diện & bảo mật', 'Appearance and security'))),
         h('div', { class: 'set-row' }, h('div', { class: 'set-name' }, tr('Chủ đề', 'Theme')), theme),
         h('div', { class: 'set-row' }, h('div', { class: 'set-name' }, 'API key',
@@ -202,17 +220,28 @@ export function mount(root) {
     dirty();
   }
 
-  api.get('/settings').then(async (s) => {
+  let version = 0;
+  async function refreshModel() {
+    const current = ++version;
+    const info = await api.get('/info').catch(() => null);
+    if (!info || current !== version) return;
+    Object.assign(meta, { build: info.build, detector: info.detector, pool: info.pool });
+    modelSlot.replaceChildren(modelCard());
+  }
+  let model = store.get().model;
+  const off = store.on((s) => {
+    if (s.model === model) return;
+    model = s.model;
+    if (cfg && model?.state === 'ready') refreshModel();
+  });
+  api.get('/settings').then((s) => {
     meta = s._meta || {};
-    const info = await api.get('/info').catch(() => ({}));
-    meta.build = info.build;
-    meta.detector = info.detector;
-    meta.pool = info.pool;
     cfg = s;
     saved = JSON.stringify(values());
     render();
+    refreshModel();
   }).catch((e) => toast(e.message));
 
   root.replaceChildren(body);
-  return () => {};
+  return off;
 }
