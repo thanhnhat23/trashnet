@@ -56,7 +56,8 @@ def env(tmp_path):
     app = create_app(container, network=False)
     port = free_port()
     server = _Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="error"))
-    threading.Thread(target=server.run, daemon=True).start()
+    thread = threading.Thread(target=server.run, daemon=True)
+    thread.start()
     for _ in range(100):
         if server.started:
             break
@@ -68,4 +69,5 @@ def env(tmp_path):
     yield type("Env", (), {"client": client, "devices": devices, "container": container, "port": port})
     client.close()
     server.should_exit = True
+    thread.join(timeout=4)
     devices.stop()

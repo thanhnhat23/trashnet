@@ -255,7 +255,11 @@ class Orchestrator:
         conf, low, _ = self._det_params()
         if dets is None:
             dets = d.detect(frame, conf)
-        candidates = self._plausible(frame, [x for x in dets if x.conf >= conf], tray_only=tray_only)
+        hits = [x for x in dets if x.conf >= conf]
+        usable = [x for x in hits if not self._edge_artifact(frame, x)]
+        if hits and not usable:
+            return []  # don't turn a rejected edge box into a cue-only sort
+        candidates = self._plausible(frame, usable, tray_only=tray_only)
         objects = det_mod.distinct_detections(candidates)
         if objects or not self.c.ref.ready:
             return objects
@@ -266,10 +270,23 @@ class Orchestrator:
         h, w = frame.shape[:2]
         px, py = int(box.w * 0.15), int(box.h * 0.15)
         roi = (max(0, box.x - px), max(0, box.y - py), min(w, box.x + box.w + px), min(h, box.y + box.h + py))
-        best = det_mod.best_detection(self._plausible(frame, d.detect_in(frame, roi, low), tray_only=tray_only))
+        local = d.detect_in(frame, roi, low)
+        usable = [x for x in local if not self._edge_artifact(frame, x)]
+        if local and not usable:
+            return []
+        best = det_mod.best_detection(self._plausible(frame, usable, tray_only=tray_only))
         if best is not None:
             return [best]
         return [det_mod.Det(box.x, box.y, box.x + box.w, box.y + box.h, 0.0, labels.LABEL_IDS.index(labels.FALLBACK))]
+
+    @staticmethod
+    def _edge_artifact(frame: np.ndarray, det: det_mod.Det) -> bool:
+        # Weak Plastic boxes spanning both vertical limits and a side recur
+        # on bare backgrounds. No reference image or brightness test here.
+        h, w = frame.shape[:2]
+        return (det.raw == "Plastic" and det.conf < 0.25
+                and det.y1 <= .01 * h and det.y2 >= .99 * h
+                and (det.x1 <= .01 * w or det.x2 >= .99 * w))
 
     def _plausible(self, frame: np.ndarray, dets: list, *, tray_only: bool = False) -> list:
         """Filter boxes by geometry only, independent of lighting and saved photos."""
@@ -405,7 +422,8 @@ class Orchestrator:
             raise DeviceError("bad frame")
         found = []
         if self.c.detector.available and not confirmed_empty:
-            found = [{"item": d.raw or d.label, "conf": round(d.conf, 3)} for d in self.c.detector.detect(frame, self._det_params()[0])]
+            found = [{"item": d.raw or d.label, "conf": round(d.conf, 3)}
+                     for d in self.c.detector.detect(frame, self._det_params()[0]) if not self._edge_artifact(frame, d)]
         if found:   # ask the operator to verify the tray before saving a background sample
             return {"ok": False, "error": "tray_not_empty", "detections": found}
         self.c.ref.set(frame)
@@ -430,11 +448,15 @@ class Orchestrator:
             return {"ok": True, "has_object": False, "reason": "tray_obstructed", "dispatched": False}
         if best is not None:
             self._pool_uncertain(frame, result, best, source)
-        rec = self.c.history.add(result["label"], result["confidence"], result["uncertain"], source, crop,
-                                 weight_g=result.get("weight_g"), price_vnd=result.get("price_vnd"),
-                                 item=result.get("item"), item_conf=result.get("item_conf"),
-                                 raw_scores=result.get("raw_scores"))
-        result["id"] = rec["id"]
+        if result.get("job_done"):
+            rec = self.c.history.add(result["label"], result["confidence"], result["uncertain"], source, crop,
+                                     weight_g=result.get("weight_g"), price_vnd=result.get("price_vnd"),
+                                     item=result.get("item"), item_conf=result.get("item_conf"),
+                                     raw_scores=result.get("raw_scores"))
+            result["id"] = rec["id"]
+        else:
+            log.warning("sort not confirmed: source=%s bin=%s dispatch=%s error=%s",
+                        source, result["bin"], result["dispatch"], result.get("error"))
         self.last = result
         self.c.bus.publish("result", result)
         return result
@@ -466,6 +488,7 @@ class Orchestrator:
         t0 = time.monotonic()
         info = {"state": "sent", "job_id": "", "ms": 0}
         result["dispatch"] = info
+        unresolved = False
         try:
             deadline = time.monotonic() + float(self.c.cfg.get("job_timeout_sec"))
             while True:  # 409 busy (e.g. lid auto-open): retry until the deadline
@@ -490,7 +513,10 @@ class Orchestrator:
                     log.info("sort cancelled: tray not confirmed")
                     return
                 self._set("dispatch", label=result["label"])
+                unresolved = True
                 code, data = await self.c.act.action(result["bin"], result["label"], result["name_vi"])
+                if code in (400, 401, 403, 409, 422):
+                    unresolved = False  # explicit rejection, no motion accepted
                 # Auto must observe the tray again after a busy response.
                 if result.get("source") == "auto" or code != 409 or data.get("error") != "busy" or time.monotonic() > deadline:
                     break
@@ -512,6 +538,7 @@ class Orchestrator:
             result["job_done"] = await self._wait_job(result["job_id"])
             info["state"] = "done" if result["job_done"] else "timeout"
             if result["job_done"]:
+                unresolved = False
                 self._apply_weight(result)
             if not result["job_done"]:
                 result["error"] = "job timeout"
@@ -519,6 +546,10 @@ class Orchestrator:
             result["error"], info["state"] = str(exc), "error"
         finally:
             info["ms"] = int((time.monotonic() - t0) * 1000)
+            if unresolved:
+                result["unconfirmed"] = True
+                if self.auto:
+                    self.set_auto(False)  # persist pause across restarts, never replay an ambiguous POST
 
     def _apply_weight(self, result: dict) -> None:
         """If the bin has the load cell, the actuator reports the item's weight with the id of the job that weighed it.
@@ -612,7 +643,7 @@ class Orchestrator:
                 except asyncio.TimeoutError:     # monitor not running (tests, no SSE): poll ourselves
                     st = await self._status(max_age=0)
                     await asyncio.sleep(0.25)
-                if st.get("job_id") == job_id and st.get("job_done"):
+                if st.get("job_id") == job_id and st.get("job_done") is True:
                     self._done_status = st   # carries last_item_g / last_item_job of this very job
                     return True
                 if st.get("step") and st["step"] != step:

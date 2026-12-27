@@ -10,6 +10,7 @@
 #include "esp_http_server.h"
 #include "esp_log.h"
 #include "esp_ota_ops.h"
+#include "esp_system.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
@@ -82,12 +83,17 @@ static bool qstr(httpd_req_t *r, const char *k, char *out, size_t n) {
     return httpd_req_get_url_query_str(r, q, sizeof q) == ESP_OK && httpd_query_key_value(q, k, out, n) == ESP_OK;
 }
 
-static int extra(char *b, size_t n) { return snprintf(b, n, ",\"state\":\"%s\"", g_flash ? "flash" : "idle"); }
+static bool brownout_boot;
+static int extra(char *b, size_t n) {
+    return snprintf(b, n, ",\"state\":\"%s\",\"brownout_boot\":%s",
+                    g_flash ? "flash" : "idle", brownout_boot ? "true" : "false");
+}
 
 static esp_err_t status_get(httpd_req_t *r) {
     char c[200], b[360];
     tn_status_common(c, sizeof c);
-    snprintf(b, sizeof b, "{%s,\"stream_port\":81,\"flash\":%s,\"res\":\"%s\",\"quality\":%d}", c, g_flash ? "true" : "false", g_res, g_quality);
+    snprintf(b, sizeof b, "{%s,\"stream_port\":81,\"flash\":%s,\"res\":\"%s\",\"quality\":%d,\"brownout_boot\":%s}",
+             c, g_flash ? "true" : "false", g_res, g_quality, brownout_boot ? "true" : "false");
     return tn_send_json(r, b);
 }
 
@@ -186,6 +192,11 @@ void app_main(void) {
     gpio_config_t io = {.pin_bit_mask = 1ULL << FLASH_GPIO, .mode = GPIO_MODE_OUTPUT};
     gpio_config(&io);
     set_flash(false);
+    brownout_boot = esp_reset_reason() == ESP_RST_BROWNOUT;
+    if (brownout_boot) {
+        ESP_LOGW(TAG, "Brownout reset: check camera power. Delaying Wi-Fi startup.");
+        vTaskDelay(pdMS_TO_TICKS(1500));
+    }
     g_cam_lock = xSemaphoreCreateMutex();
     tn_common_start(&cfg);
     if (tn_is_provisioning()) return;

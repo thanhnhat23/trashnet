@@ -4,8 +4,30 @@ import { store } from '../state/store.js';
 
 /** Subscribe to server-sent events and mirror them into the store. */
 export function connectEvents() {
+  let last = Date.now();
+  const touch = () => { last = Date.now(); };
+  let es = subscribe(touch);
+  // A silent socket can stay open even after the Wi-Fi link has gone.
+  const watchdog = setInterval(() => {
+    if (Date.now() - last < 16000) return;
+    es.close();
+    store.set({ connected: false });
+    touch();
+    es = subscribe(touch);
+  }, 2000);
+  return () => {
+    clearInterval(watchdog);
+    es.close();
+  };
+}
+
+function subscribe(touch) {
   const es = new EventSource('/api/v1/events');
-  const parse = (e) => JSON.parse(e.data);
+  const parse = (e) => {
+    touch();
+    return JSON.parse(e.data);
+  };
+  es.addEventListener('pulse', touch);
 
   es.addEventListener('hello', (e) => {
     const d = parse(e);
@@ -34,6 +56,6 @@ export function connectEvents() {
   });
   es.addEventListener('actuator', (e) => store.set({ actuator: parse(e) }));
   es.onerror = () => store.set({ connected: false });
-  es.onopen = () => store.set({ connected: true });
-  return () => es.close();
+  // Wait for hello to restore a complete snapshot before enabling controls.
+  return es;
 }

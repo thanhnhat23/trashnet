@@ -45,6 +45,7 @@ export function mount(root) {
   const ref = h('button', {}, tr('Chụp khay trống', 'Capture empty tray'));
   let overlayTimer;
   let flashOn = false;
+  let flashPending = false;
   let tab = 'auto';
   let legacyLidOpen = false;   // fallback for older boards
   let running = 0, runStart = 0;   // bin whose scenario was started from the remote, and when
@@ -54,8 +55,9 @@ export function mount(root) {
 
   const run = (fn) => async () => { try { await fn(); } catch (e) { toast(e.message); } };
   const guard = (btn, fn) => btn.addEventListener('click', async () => {
+    btn.dataset.pending = '1';
     btn.disabled = true;
-    try { await fn(); } catch (e) { toast(e.message); } finally { btn.disabled = false; }
+    try { await fn(); } catch (e) { toast(e.message); } finally { delete btn.dataset.pending; render(); }
   });
 
   guard(capture, async () => {
@@ -122,8 +124,10 @@ export function mount(root) {
     }
     const step = STEP_TEXT[s.sort.step] || s.sort.step;
     const STATE_TEXT = { capture: tr('chụp ảnh', 'capturing'), detect: tr('nhận diện', 'classifying'), classify: tr('nhận diện', 'classifying'), presence: tr('tìm vật', 'locating item'), verify: tr('kiểm tra lại khay', 'rechecking tray'), dispatch: tr('gửi lệnh', 'sending command'), wait: step || tr('chờ mâm', 'waiting for tray'), cooldown: tr('chờ lượt tiếp theo', 'waiting for next cycle') };
-    if (changed('state', [s.sort.state, step, s.sort.reason])) {
-      if (s.sort.reason === 'tray_obstructed') {
+    if (changed('state', [s.connected, s.sort.state, step, s.sort.reason])) {
+      if (!s.connected) {
+        stateLine.replaceChildren(StatusDot('bad', tr('Mất cập nhật trực tiếp. Đang kết nối lại…', 'Live updates lost. Reconnecting…')));
+      } else if (s.sort.reason === 'tray_obstructed') {
         stateLine.replaceChildren(StatusDot('warn', tr('Không xác nhận được vật trên khay. Đã hủy lệnh quay.', 'Item not confirmed. Rotation cancelled.')));
       } else {
         stateLine.replaceChildren(StatusDot(s.sort.state === 'idle' ? 'ok' : 'warn',
@@ -136,7 +140,8 @@ export function mount(root) {
     if (changed('model', [mState, m?.error])) modelBox.replaceChildren(...(mState === 'loading'
       ? [h('div', { class: 'alert' }, h('i', { class: 'spin' }), tr(' Đang nạp mô hình AI… các chức năng khác vẫn dùng được.', ' Loading AI model… Other controls are available.'))]
       : mState === 'error' ? [h('div', { class: 'alert' }, StatusDot('bad', (english ? `Model load failed: ${m.error || 'unknown error'}` : `Không nạp được mô hình: ${m.error || 'không rõ lỗi'}`)))] : []));
-    capture.disabled = s.sort.state !== 'idle' || mState !== 'ready';
+    capture.disabled = !!capture.dataset.pending || !s.connected || s.sort.state !== 'idle' || mState !== 'ready';
+    ref.disabled = !!ref.dataset.pending || !s.connected;
 
     const down = ['cam', 'actuator'].filter((r) => !s.devices[r]?.online).map((r) => (r === 'cam' ? 'ESP32-CAM' : 'Actuator'));
     const a = s.actuator;
@@ -146,8 +151,11 @@ export function mount(root) {
       sensors.replaceChildren(...sensorReadings(a, s.connected));
     }
     const full = (a?.full || []).map((f, i) => (f ? i + 1 : 0)).filter(Boolean);
-    if (!changed('alerts', [down, full, !!a?.tray_lost])) { /* unchanged */ } else {
+    const brownout = s.devices.cam?.info?.brownout_boot;
+    if (!changed('alerts', [down, full, !!a?.tray_lost, brownout])) { /* unchanged */ } else {
     const items = [];
+    if (brownout) items.push(h('div', { class: 'alert' }, StatusDot('warn',
+      tr('ESP32-CAM vừa khởi động lại do sụt áp. Kiểm tra nguồn camera.', 'ESP32-CAM restarted after a brownout. Check camera power.'))));
     if (down.length) {
       const b = h('button', { class: 'primary' }, tr('Kết nối lại', 'Reconnect'));
       b.addEventListener('click', () => reconnect(b));
@@ -162,16 +170,31 @@ export function mount(root) {
     alerts.replaceChildren(...items);
     }
 
-    if (changed('switches', [s.sort.auto, flashOn])) switches.replaceChildren(
+    if (changed('switches', [s.sort.auto, flashOn, flashPending, s.connected])) {
+      switches.replaceChildren(
       Switch(tr('Tự động phân loại', 'Automatic sorting'), s.sort.auto, run(async () => { await api.post('/sort/auto', { enabled: !store.get().sort.auto }); })),
-      Switch(tr('Đèn flash', 'Flash'), flashOn, run(async () => { flashOn = !flashOn; await api.post('/camera/flash', { on: flashOn }); render(); })));
+      Switch(tr('Đèn flash', 'Flash'), flashOn, run(async () => {
+        flashPending = true;
+        render();
+        try {
+          const reply = await api.post('/camera/flash', { on: !flashOn });
+          flashOn = reply.flash;
+        } finally {
+          flashPending = false;
+          render();
+        }
+      })));
+      const [auto, flash] = switches.querySelectorAll('button');
+      auto.disabled = !s.connected && !s.sort.auto;
+      flash.disabled = !s.connected || flashPending;
+    }
 
     if (changed('tabs', tab)) tabsBox.replaceChildren(...[['auto', tr('Tự động', 'Automatic')], ['remote', tr('Điều khiển', 'Controls')]].map(([k, label]) =>
       h('button', { class: tab === k ? 'on' : '', onClick: () => { tab = k; render(); } }, label)));
     autoPane.style.display = tab === 'auto' ? '' : 'none';
     remotePane.style.display = tab === 'remote' ? '' : 'none';
     if (running && a?.state === 'idle' && Date.now() - runStart > 1500) running = 0;
-    const busy = s.sort.state !== 'idle' || (a && a.state && a.state !== 'idle');
+    const busy = !s.connected || s.sort.state !== 'idle' || (a && a.state && a.state !== 'idle');
     if (changed('remote', [running, busy, lidOpen, a?.state, a?.step, s.labels.length])) remotePane.replaceChildren(
       h('div', { class: 'remote' }, s.labels.slice().sort((x, y) => x.bin - y.bin).map((b) =>
         BinDot(b, { active: running === b.bin, onClick: async () => {

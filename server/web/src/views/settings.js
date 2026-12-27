@@ -21,7 +21,7 @@ const SECTIONS = [
       { key: 'det_min_area_frac', kind: 'pct', step: 0.001, max: 0.1, name: tr('Box nhỏ nhất được tính', 'Minimum box area'), adv: true,
         tip: tr('Box nhỏ hơn mức này (theo phần trăm khung hình) bị coi là nhiễu. Nên đặt 0,2–1%.', 'Ignore smaller boxes as noise. Suggested range 0.2–1% of the frame.') },
       { key: 'det_max_area_frac', kind: 'pct', step: 0.05, max: 1, name: tr('Box lớn nhất được tính', 'Maximum box area'), adv: true,
-        tip: tr('Box phủ gần hết khung hình thường là cả khay chứ không phải một vật. Nên đặt 70–85%.', 'A box covering most of the image may be the tray itself. Suggested range 70–85%.') },
+        tip: tr('Mặc định 95%. Giảm giới hạn có thể bỏ sót lon hoặc vật gần camera.', 'Default 95%. Lower values can exclude cans or other items close to the camera.') },
       { key: 'al_pool', kind: 'bool', name: tr('Lưu ảnh model không chắc', 'Save uncertain images'), adv: true,
         tip: tr('Tự lưu ảnh model không chắc hoặc phân vân giữa hai lớp vào thư mục al_pool của server, để gắn nhãn lại và huấn luyện vòng sau (xem ml/al_review.py --pool).', 'Keep uncertain or closely scored frames in al_pool for review and retraining with ml/al_review.py --pool.') },
       { key: 'al_pool_margin', kind: 'pct', step: 0.01, max: 0.5, name: tr('Phân vân khi hai lớp chênh dưới', 'Save if top scores differ by less than'), adv: true,

@@ -150,6 +150,7 @@ class Container:
     async def stop(self) -> None:
         for t in self.tasks:
             t.cancel()
+        await asyncio.gather(*self.tasks, return_exceptions=True)
         await self.hub.stop()
         for extra in self._extras:
             if extra is None:

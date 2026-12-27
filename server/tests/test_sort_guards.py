@@ -1,5 +1,6 @@
 """Regression tests for the boundary between a prediction and a motor command."""
 import asyncio
+import time
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
 
@@ -75,7 +76,7 @@ def test_auto_box_geometry_is_independent_of_lighting(brightness, position):
     assert asyncio.run(orch._clear_before_sort(frame, result)) == (position == "center")
 
 
-@pytest.mark.parametrize("reply", [b"not json", b"{}", b"[]"])
+@pytest.mark.parametrize("reply", [b"not json", b"{}", b"[]", b'{"job_id":true}', b'{"job_id":" "}'])
 def test_invalid_action_acknowledgement_is_not_retried(reply):
     act = ActuatorClient(None, None, None)
     act.request = AsyncMock(return_value=httpx.Response(202, content=reply))
@@ -124,3 +125,80 @@ def test_transient_status_loss_during_motion_does_not_resend(env, monkeypatch):
     monkeypatch.setattr(c.act, "status", interrupted)
     result = env.client.post("/sort/capture", json={}).json()
     assert failures and result["job_done"] and len(st.actions) == 1
+
+
+@pytest.mark.parametrize("box,score,raw,expected", [
+    ((0, 1, 280, 599), .202, "Plastic", False),
+    ((0, 1, 798, 600), .201, "Plastic", False),
+    ((0, 1, 280, 599), .25, "Plastic", True),
+    ((120, 1, 580, 599), .202, "Plastic", True),
+    ((0, 1, 280, 599), .202, "Paper", True),
+    ((40, 24, 760, 576), .787, "Metal", True),
+])
+def test_detection_edges(box, score, raw, expected):
+    from config import DEFAULTS
+    frame = np.full((600, 800, 3), 150, np.uint8)
+    detector = Detector(predict_fn=lambda *_: [(*box, score, 3, raw)])
+    ref = TrayReference()
+    ref.set(frame)
+    orch = Orchestrator(SimpleNamespace(ref=ref, cfg=DEFAULTS, detector=detector))
+    assert bool(orch._locate(frame)) == expected
+
+
+@pytest.mark.parametrize("failure", ["lost", "timeout", "server_error", "full", "offline"])
+def test_only_confirmed_jobs_count(env, monkeypatch, failure):
+    c = env.container
+    env.devices.state.object = True
+    c.detector = Detector(predict_fn=lambda *_: [(100, 75, 215, 165, .98, 0, "Paper")])
+    c.cfg.update({"auto_interval_sec": 30})
+    c.orch.set_auto(True)
+    action = AsyncMock(return_value=(202, {"job_id": "accepted"}))
+    monkeypatch.setattr(c.act, "action", action)
+    if failure == "lost":
+        action.side_effect = DeviceError("lost acknowledgement")
+    elif failure == "timeout":
+        monkeypatch.setattr(c.orch, "_wait_job", AsyncMock(return_value=False))
+    elif failure == "server_error":
+        action.return_value = (502, {})
+    elif failure == "full":
+        action.return_value = (409, {"error": "bin_full"})
+    else:
+        monkeypatch.setattr(c.act, "status", AsyncMock(side_effect=DeviceError("offline")))
+    r = env.client.post("/sort/capture", json={}).json()
+    assert r.get("error") and not r.get("job_done")
+    assert env.client.get("/history/stats").json()["total"] == 0
+    assert action.await_count == int(failure != "offline")
+    uncertain = failure in ("lost", "timeout", "server_error")
+    assert bool(r.get("unconfirmed")) == uncertain
+    assert c.orch.auto == c.cfg.get("auto_enabled") == (not uncertain)
+
+
+@pytest.mark.parametrize("status,body", [(502, b'{"flash":true}'), (200, b'{}'), (200, b'bad'), (200, b'{"flash":false}')])
+def test_flash_needs_matching_acknowledgement(status, body):
+    from services.device_clients import CameraClient
+    cam = CameraClient(None, None, None)
+    cam.request = AsyncMock(return_value=httpx.Response(status, content=body))
+    with pytest.raises(DeviceError):
+        asyncio.run(cam.flash(True))
+
+
+def test_auto_loses_reply_after_device_accepts(env, monkeypatch):
+    c, st = env.container, env.devices.state
+    st.object = True
+    c.cfg.update({"auto_interval_sec": .1})
+    c.detector = Detector(predict_fn=lambda *_: [(100, 75, 215, 165, .98, 0, "Paper")])
+    send = c.act.action
+
+    async def lose_reply(*args):
+        code, _ = await send(*args)
+        assert code == 202
+        raise DeviceError("reply dropped after acceptance")
+
+    monkeypatch.setattr(c.act, "action", lose_reply)
+    env.client.post("/sort/auto", json={"enabled": True})
+    deadline = time.monotonic() + 6
+    while c.orch.auto and time.monotonic() < deadline:
+        time.sleep(.05)
+    assert not c.orch.auto and not c.cfg.get("auto_enabled")
+    assert len(st.actions) == 1
+    assert env.client.get("/history/stats").json()["total"] == 0

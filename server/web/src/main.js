@@ -57,7 +57,7 @@ function chip(ok, name) {
 function renderStatus() {
   const { devices: d, connected } = store.get();
   document.getElementById('status').replaceChildren(
-    chip(connected, 'Server'), chip(d.cam?.online, 'Cam'), chip(d.actuator?.online, 'Act'));
+    chip(connected, 'Server'), chip(connected && d.cam?.online, 'Cam'), chip(connected && d.actuator?.online, 'Act'));
 }
 
 function applyTheme(mode) {

@@ -46,6 +46,62 @@ def test_wifi_setup_page(role):
         browser.close()
 
 
+def test_live_faults(env):
+    from playwright.sync_api import expect
+    with sync_playwright() as p:
+        browser = p.chromium.launch(channel=os.environ.get("TN_BROWSER_CHANNEL"))
+        page = browser.new_page()
+        page.route("**/api/v1/events", lambda route: route.abort())
+        page.goto(f"http://127.0.0.1:{env.port}/", wait_until="domcontentloaded")
+        capture = page.get_by_text("Chụp & phân loại", exact=True)
+        expect(capture).to_be_disabled()
+        page.unroute("**/api/v1/events")
+        page.reload(wait_until="domcontentloaded")
+        expect(capture).to_be_enabled()
+        env.client.post("/devices/heartbeat", json={"role": "cam", "ip": f"127.0.0.1:{env.devices.cam_port}",
+                                                  "stream_port": env.devices.stream_port, "brownout_boot": True})
+        expect(page.get_by_text("khởi động lại do sụt áp")).to_be_visible()
+        page.route("**/api/v1/camera/flash", lambda r: r.fulfill(status=502, json={"detail": "offline"}))
+        flash = page.get_by_role("switch").nth(1)
+        flash.click()
+        expect(page.locator(".toast").last).to_contain_text("offline")
+        expect(flash).to_have_attribute("aria-checked", "false")
+        page.unroute("**/api/v1/camera/flash")
+        flash.click()
+        expect(flash).to_have_attribute("aria-checked", "true")
+        browser.close()
+
+
+def test_silent_event_stream_requires_new_snapshot(env):
+    from playwright.sync_api import expect
+    with sync_playwright() as p:
+        browser = p.chromium.launch(channel=os.environ.get("TN_BROWSER_CHANNEL"))
+        page = browser.new_page()
+        page.clock.install()
+        page.add_init_script("""
+          window.streams = [];
+          window.EventSource = class extends EventTarget {
+            constructor() { super(); streams.push(this); }
+            close() { this.closed = true; }
+            hello() {
+              const data = JSON.stringify({devices: [], state: 'idle', auto: false});
+              this.dispatchEvent(new MessageEvent('hello', {data}));
+            }
+          };
+        """)
+        page.goto(f"http://127.0.0.1:{env.port}/", wait_until="domcontentloaded")
+        capture = page.get_by_text("Chụp & phân loại", exact=True)
+        expect(capture).to_be_disabled()
+        page.evaluate("streams[0].hello()")
+        expect(capture).to_be_enabled()
+        page.clock.fast_forward(18000)
+        expect(capture).to_be_disabled()
+        assert page.evaluate("streams.length === 2 && streams[0].closed")
+        page.evaluate("streams[1].hello()")
+        expect(capture).to_be_enabled()
+        browser.close()
+
+
 def test_ui_flow(env):
     errors = []
     with sync_playwright() as p:

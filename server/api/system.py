@@ -50,9 +50,9 @@ async def events(request: Request, once: bool = False):
                 return
             while True:
                 try:
-                    yield sse_format(await asyncio.wait_for(q.get(), 15))
+                    yield sse_format(await asyncio.wait_for(q.get(), 5))
                 except asyncio.TimeoutError:
-                    yield ": keepalive\n\n"
+                    yield sse_format({"type": "pulse", "data": {}})
         finally:
             c.bus.close(q)
 

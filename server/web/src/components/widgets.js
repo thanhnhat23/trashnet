@@ -30,7 +30,9 @@ function dispatchLine(r, sort) {
     const step = sort?.step && sort.step !== 'idle' ? STEP_TEXT[sort.step] || sort.step : null;
     return h('div', { class: 'disp run' }, h('i', { class: 'spin' }), step ? (english ? `${step}…` : `Đang ${step}…`) : (english ? `Sending to bin ${r.bin}…` : `Đang gửi tới ngăn ${r.bin}…`));
   }
-  const text = {
+  const text = r.unconfirmed
+    ? tr('Chưa xác nhận được lệnh. Kiểm tra mâm trước khi chạy tiếp.', 'Command unconfirmed. Check the tray before resuming.')
+    : {
     done: (english ? `Sorted into bin ${r.bin} · ${(d.ms / 1000).toFixed(1)} s` : `Đã hất vào ngăn ${r.bin} · ${(d.ms / 1000).toFixed(1)} s`), timeout: tr('Actuator không phản hồi', 'Actuator timed out'),
     busy: tr('Actuator đang bận', 'Actuator busy'), bin_full: (english ? `Bin ${r.bin} full. Item held.` : `Ngăn ${r.bin} đầy, chưa hất`), error: tr('Lỗi actuator', 'Actuator error'),
   }[d.state] || d.state;

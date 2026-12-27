@@ -24,13 +24,15 @@ Sharing defaults to enabled on the actuator. Set `sync` to false to opt out. Bui
 
 | Route | Port | Notes |
 |---|---|---|
-| `GET /status` | 80 | `{role:"cam", id, fw, ip, rssi, uptime, heap, stream_port:81, flash:bool, res, quality}` |
-| `GET /capture?res=svga&q=10&flash=1&warmup=2` | 80 | `image/jpeg`. `warmup` drops N frames after flash on. |
+| `GET /status` | 80 | `{role:"cam", id, fw, ip, rssi, uptime, heap, stream_port:81, flash:bool, res, quality, brownout_boot:bool}` |
+| `GET /capture?res=svga&q=10&warmup=2` | 80 | `image/jpeg`. `warmup` discards up to six frames before capture. Only `/flash` changes the LED. |
 | `GET /flash?on=1` | 80 | `{flash:bool}` (control) |
 | `POST /cam?res=..&q=..&sharp=..&denoise=..` | 80 | Persist sensor tuning (control) |
 | `GET /stream` | 81 | `multipart/x-mixed-replace` MJPEG; separate server so `/capture` never blocks |
 
 `res`: `qvga`, `vga`, `svga`, `xga`. `q`: 4..63 (lower is better quality).
+
+The camera also includes `brownout_boot` in its heartbeat. It reports the reset reason for the current boot. Older builds omit it.
 
 ## Actuator
 
@@ -92,6 +94,8 @@ Sharing defaults to enabled on the actuator. Set `sync` to false to opt out. Bui
 `POST /ota` with raw firmware binary (control). Device reboots on success.
 
 ## Layout and sort job (`POST /action`)
+
+The server expects a nonempty string `job_id` on acceptance. It counts a sort only after observing the same ID with `job_done: true`. If the acknowledgement is lost or completion times out, Auto switches off. Check the physical tray before resuming.
 
 Four bins around the dump column. Tray angle from bin 1 (`+` = forward): **bin 1 = 0 (front), bin 2 = +90 (right), bin 3 = -90 (left), bin 4 = +180 (back)**.
 (`bin4_dir = -1` reaches bin 4 by -180 instead.) A move is the difference of absolute angles, so the tray never turns more than half a turn

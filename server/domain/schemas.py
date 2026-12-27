@@ -13,6 +13,7 @@ class Heartbeat(BaseModel):
     uptime: int = 0
     heap: int = 0
     state: str = ""
+    brownout_boot: Optional[bool] = None
     stream_port: Optional[int] = None
 
 

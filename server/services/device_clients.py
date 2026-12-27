@@ -72,7 +72,13 @@ class CameraClient(_Base):
 
     async def flash(self, on: bool) -> dict:
         r = await self.request("GET", "/flash", params={"on": int(on)})
-        return r.json()
+        try:
+            data = r.json()
+        except ValueError as exc:
+            raise DeviceError("invalid camera flash response") from exc
+        if r.status_code != 200 or not isinstance(data, dict) or data.get("flash") is not on:
+            raise DeviceError("camera did not confirm flash state")
+        return data
 
 
 class ActuatorClient(_Base):
@@ -93,7 +99,8 @@ class ActuatorClient(_Base):
             data = r.json()
         except ValueError as exc:
             raise DeviceError("invalid actuator acknowledgement") from exc
-        if not isinstance(data, dict) or (r.status_code in (200, 202) and not data.get("job_id")):
+        if not isinstance(data, dict) or (r.status_code in (200, 202) and
+                                          (not isinstance(data.get("job_id"), str) or not data["job_id"].strip())):
             raise DeviceError("missing actuator acknowledgement")
         return r.status_code, data
 
